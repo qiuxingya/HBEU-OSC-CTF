@@ -257,45 +257,71 @@
     try {
       if (window.__hcAiWidget || document.getElementById("hc-ai-launcher")) return;
       var loading = false;
+      var SPARK_SVG =
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M12 3l1.8 5L19 10l-5.2 2L12 17l-1.8-5L5 10l5.2-2L12 3z"/>' +
+        '<path d="M19 15l.8 2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2z"/></svg>';
+      var SPIN_SVG =
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
+        '<circle cx="12" cy="12" r="9" stroke-opacity="0.25"/>' +
+        '<path d="M21 12a9 9 0 0 0-9-9">' +
+        '<animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.75s" repeatCount="indefinite"/></path></svg>';
+
       var btn = document.createElement("button");
       btn.id = "hc-ai-launcher";
       btn.type = "button";
-      btn.title = "CTF 助教（按需加载，Ctrl+/）";
+      btn.title = "CTF 助教（点击加载，Ctrl+/）";
       btn.setAttribute("aria-label", "打开 CTF 助教");
       btn.style.cssText =
         "position:fixed;right:24px;bottom:24px;z-index:9990;width:44px;height:44px;padding:0;" +
         "border-radius:50%;border:1px solid rgba(15,23,42,.14);background:#0f172a;color:#f8fafc;" +
         "cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 22px -6px rgba(15,23,42,.45);" +
         "transition:transform .2s ease,opacity .2s ease;";
-      btn.innerHTML =
-        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M12 3l1.8 5L19 10l-5.2 2L12 17l-1.8-5L5 10l5.2-2L12 3z"/>' +
-        '<path d="M19 15l.8 2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2z"/></svg>';
+      btn.innerHTML = SPARK_SVG;
 
-      function triggerLoad(autoOpen) {
-        var shouldOpen = autoOpen !== false;
-        if (window.__hcAiWidget || loading) {
-          if (shouldOpen) window.__hcAiAutoOpen = true;
-          return;
-        }
+      var tip = document.createElement("div");
+      tip.id = "hc-ai-launcher-tip";
+      tip.hidden = true;
+      tip.textContent = "正在加载 CTF 助教…";
+      tip.style.cssText =
+        "position:fixed;right:76px;bottom:30px;z-index:9990;padding:6px 12px;border-radius:999px;" +
+        "background:#0f172a;color:#f8fafc;font-size:12px;font-weight:500;line-height:1.3;" +
+        "border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 20px -6px rgba(15,23,42,.45);" +
+        "pointer-events:none;white-space:nowrap;";
+
+      function resetLauncher(errTitle) {
+        loading = false;
+        window.__hcAiAutoOpen = false;
+        btn.disabled = false;
+        btn.style.opacity = "1";
+        btn.style.cursor = "pointer";
+        btn.innerHTML = SPARK_SVG;
+        if (errTitle) btn.title = errTitle;
+        tip.hidden = true;
+      }
+
+      function triggerLoad() {
+        if (window.__hcAiWidget || loading) return;
         loading = true;
-        window.__hcAiAutoOpen = shouldOpen;
-        if (!shouldOpen) window.__hcAiShowSelOnLoad = true;
-        btn.style.opacity = ".72";
+        window.__hcAiAutoOpen = true;
+        window.__hcAiLoadStart = Date.now();
+        window.__hcAiMinLoadMs = 1200;
+        btn.disabled = true;
+        btn.style.opacity = ".86";
+        btn.style.cursor = "wait";
+        btn.innerHTML = SPIN_SVG;
+        btn.title = "正在加载 CTF 助教…";
+        tip.hidden = false;
         var s = document.createElement("script");
         s.async = true;
         s.src = siteUrl("shell/ai-widget.js");
         s.onerror = function () {
-          loading = false;
-          window.__hcAiAutoOpen = false;
-          window.__hcAiShowSelOnLoad = false;
-          btn.style.opacity = "1";
-          btn.title = "CTF 助教加载失败，点击重试";
+          resetLauncher("CTF 助教加载失败，点击重试");
         };
         document.body.appendChild(s);
       }
 
-      btn.addEventListener("click", function () { triggerLoad(true); });
+      btn.addEventListener("click", triggerLoad);
       document.addEventListener("keydown", function onAiKey(e) {
         if (window.__hcAiWidget) {
           document.removeEventListener("keydown", onAiKey);
@@ -303,28 +329,10 @@
         }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "/") {
           e.preventDefault();
-          triggerLoad(true);
+          triggerLoad();
         }
       });
-      document.addEventListener("mouseup", function onSelWake(e) {
-        if (window.__hcAiWidget) {
-          document.removeEventListener("mouseup", onSelWake);
-          return;
-        }
-        if (e.target && e.target.closest && e.target.closest("input, textarea, [contenteditable='true'], #hc-ai-launcher")) return;
-        setTimeout(function () {
-          if (window.__hcAiWidget) {
-            document.removeEventListener("mouseup", onSelWake);
-            return;
-          }
-          var sel = window.getSelection ? window.getSelection() : null;
-          if (!sel || sel.isCollapsed || String(sel.toString() || "").trim().length < 2) return;
-          var scope = document.querySelector(".hc-article, main");
-          if (scope && sel.anchorNode && !scope.contains(sel.anchorNode)) return;
-          document.removeEventListener("mouseup", onSelWake);
-          triggerLoad(false);
-        }, 15);
-      });
+      document.body.appendChild(tip);
       document.body.appendChild(btn);
       try {
         var sp = new URLSearchParams(window.location.search || "");
@@ -339,7 +347,7 @@
             return;
           }
           if (sessionStorage.getItem("hc-ai-or-pkce-v1")) {
-            triggerLoad(true);
+            triggerLoad();
           }
         }
       } catch (e) {}
