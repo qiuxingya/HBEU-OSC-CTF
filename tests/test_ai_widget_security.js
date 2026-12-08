@@ -11,10 +11,11 @@ const networkSrc = read("docs/shell/ai/network.js");
 const noteExportSrc = read("docs/shell/ai/note-export.js");
 const configSrc = read("docs/shell/ai/config.js");
 
-// 1. 仅点击触发加载 + loading 与 1.2s 平滑缓冲
+// 1. 仅点击触发加载 + loading、热加载免等待与核心模块预加载
 assert(!shellSrc.includes("onSelWake"), "不应在未点击前通过划词自动加载 ai-widget.js");
 assert(shellSrc.includes('tip.textContent = "正在加载 CTF 助教…";'), "点击后应展示 loading 提示");
-assert(shellSrc.includes("window.__hcAiMinLoadMs = 1200;"), "点击后应配置平滑缓冲时长");
+assert(shellSrc.includes("window.__hcAiMinLoadMs ="), "点击后应配置平滑缓冲时长");
+assert(shellSrc.includes('link.rel = "preload";'), "点击后应并行预加载核心 AI 模块");
 assert(widgetSrc.includes("ensureNoteExportModule"), "笔记导出模块应在使用时按需懒加载");
 
 // 2. 顶部专属拖动区

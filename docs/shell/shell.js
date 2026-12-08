@@ -300,18 +300,42 @@
         tip.hidden = true;
       }
 
+      var AI_WARM_KEY = "hc-ai-warm";
+      var CORE_AI_MODULES = ["config", "storage", "markdown", "session", "network"];
+
+      function preloadCoreAiModules() {
+        if (!document.head) return;
+        var existing = {};
+        document.head.querySelectorAll('link[rel="preload"]').forEach(function (el) {
+          if (el.href) existing[el.href] = true;
+        });
+        CORE_AI_MODULES.forEach(function (name) {
+          var modHref = siteUrl("shell/ai/" + name + ".js");
+          if (existing[modHref]) return;
+          var link = document.createElement("link");
+          link.rel = "preload";
+          link.as = "script";
+          link.href = modHref;
+          document.head.appendChild(link);
+          existing[modHref] = true;
+        });
+      }
+
       function triggerLoad() {
         if (window.__hcAiWidget || loading) return;
         loading = true;
         window.__hcAiAutoOpen = true;
         window.__hcAiLoadStart = Date.now();
-        window.__hcAiMinLoadMs = 1200;
+        var warm = false;
+        try { warm = sessionStorage.getItem(AI_WARM_KEY) === "1"; } catch (e) {}
+        window.__hcAiMinLoadMs = warm ? 0 : 350;
         btn.disabled = true;
         btn.style.opacity = ".86";
         btn.style.cursor = "wait";
         btn.innerHTML = SPIN_SVG;
         btn.title = "正在加载 CTF 助教…";
         tip.hidden = false;
+        preloadCoreAiModules();
         var s = document.createElement("script");
         s.async = true;
         s.src = siteUrl("shell/ai-widget.js");

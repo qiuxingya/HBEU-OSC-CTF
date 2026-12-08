@@ -3949,7 +3949,7 @@
         loadAiModule("network")
       ]);
       bindCoreModules(mods);
-      var minWait = typeof window.__hcAiMinLoadMs === "number" ? window.__hcAiMinLoadMs : 1200;
+      var minWait = typeof window.__hcAiMinLoadMs === "number" ? window.__hcAiMinLoadMs : 350;
       var elapsed = typeof window.__hcAiLoadStart === "number" ? (Date.now() - window.__hcAiLoadStart) : minWait;
       var remain = Math.max(0, Math.min(2000, minWait - elapsed));
       if (remain > 0) await sleepMs(remain);
@@ -3957,6 +3957,7 @@
         await new Promise(function (resolve) { window.requestAnimationFrame(resolve); });
       }
       boundary.safeSync("init", mount);
+      try { sessionStorage.setItem("hc-ai-warm", "1"); } catch (e) {}
     } catch (err) {
       var lb = document.getElementById("hc-ai-launcher");
       var lt = document.getElementById("hc-ai-launcher-tip");
