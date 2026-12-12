@@ -126,34 +126,101 @@
 
     var resp = await doFetch(endpointCheck.url + "/chat/completions", fetchOpts);
     if (!resp.ok) {
-      var errText = await resp.text().catch(function () { return ""; });
-      throw new Error("HTTP " + resp.status + (errText ? "：" + errText.slice(0, 140) : ""));
+      // 不把上游错误正文（可能含凭据或用户输入）带入聊天记录。
+      if (resp.body) resp.body.cancel().catch(function () {});
+      throw new Error("HTTP " + resp.status);
     }
     return resp;
   }
 
-  function parseSseChunk(buffer, onDelta) {
-    var text = String(buffer || "");
-    var lines = text.split("\n");
+  function readChoice(data, state, onDelta) {
+    var choice = data && data.choices && data.choices[0];
+    var error = (data && data.error) || (choice && choice.error);
+    if (error || (choice && choice.finish_reason === "error") || (data && data.type === "error")) {
+      var code = error && (error.code || error.status);
+      throw new Error(/^[45]\d\d$/.test(String(code)) ? "接口错误 " + code : "接口返回错误");
+    }
+    if (!choice) return; // 兼容仅包含用量统计的事件
+    if (choice.finish_reason) state.finishReason = choice.finish_reason;
+    var delta = choice.delta || choice.message;
+    if (!delta) return;
+    var content = delta.content || "";
+    var reasoning = delta.reasoning_content || delta.reasoning || "";
+    if (typeof content !== "string" || typeof reasoning !== "string") {
+      throw new Error("接口返回的文本格式无效");
+    }
+    if ((content || reasoning) && onDelta) onDelta({ content: content, reasoning: reasoning });
+  }
+
+  function parseSseChunk(buffer, onDelta, state) {
+    state = state || {};
+    var lines = String(buffer || "").split(/\r\n|\r|\n/);
     var rest = lines.pop();
-    lines.forEach(function (line) {
-      var trimmed = line.trim();
-      if (!trimmed || trimmed.indexOf("data:") !== 0) return;
-      var dataStr = trimmed.slice(5).trim();
-      if (!dataStr || dataStr === "[DONE]") return;
-      try {
-        var json = JSON.parse(dataStr);
-        var choice = json && json.choices && json.choices[0];
-        var delta = (choice && (choice.delta || choice.message)) || null;
-        if (delta && typeof onDelta === "function") {
-          onDelta({
-            content: delta.content || "",
-            reasoning: delta.reasoning_content || delta.reasoning || ""
-          });
-        }
-      } catch (e) {}
-    });
+    for (var i = 0; i < lines.length && !state.done; i++) {
+      var line = lines[i].trim();
+      if (line === "event: error" || line === "event:error") throw new Error("接口返回错误事件");
+      if (line.indexOf("data:") !== 0) continue;
+      var payload = line.slice(5).trim();
+      if (!payload) continue;
+      if (payload === "[DONE]") {
+        state.done = true;
+        break;
+      }
+      var data;
+      try { data = JSON.parse(payload); }
+      catch (e) { throw new Error("流式回答格式无效或传输中断"); }
+      readChoice(data, state, onDelta);
+    }
     return rest;
+  }
+
+  async function readChatCompletion(resp, onUpdate) {
+    var state = { done: false, finishReason: "" };
+    var content = "";
+    var reasoning = "";
+    function append(delta) {
+      content += delta.content;
+      reasoning += delta.reasoning;
+      if (onUpdate) onUpdate(content, reasoning);
+    }
+
+    var mime = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (mime === "text/event-stream") {
+      if (!resp.body || !resp.body.getReader) throw new Error("接口未返回可读的数据流");
+      var reader = resp.body.getReader();
+      var decoder = new TextDecoder("utf-8", { fatal: true });
+      var rest = "";
+      var eof = false;
+      try {
+        while (!state.done) {
+          var step = await reader.read();
+          if (step.done) {
+            eof = true;
+            // 部分兼容接口在最后一条 data 后不发送换行。
+            parseSseChunk(rest + decoder.decode() + "\n", append, state);
+            break;
+          }
+          rest = parseSseChunk(rest + decoder.decode(step.value, { stream: true }), append, state);
+        }
+      } finally {
+        // [DONE] 后无需等服务器断开长连接，也不能让清理异常覆盖原始错误。
+        if (!eof) reader.cancel().catch(function () {});
+        reader.releaseLock();
+      }
+    } else {
+      var data;
+      try { data = await resp.json(); }
+      catch (err) {
+        if (err.name === "AbortError") throw err;
+        throw new Error("接口未返回有效 JSON");
+      }
+      readChoice(data, state, append);
+      state.done = true;
+    }
+    if (!content.trim() && !reasoning.trim()) throw new Error("接口未返回有效文本");
+    // 未声明结束的兼容流可展示，但不能作为完整回答复用。
+    var cacheable = state.finishReason ? state.finishReason === "stop" : state.done;
+    return { content: content, reasoning: reasoning, cacheable: cacheable };
   }
 
   var SKILL_ALIAS = {
@@ -410,6 +477,7 @@
     exchangeOpenRouterKey: exchangeOpenRouterKey,
     requestChatCompletion: requestChatCompletion,
     parseSseChunk: parseSseChunk,
+    readChatCompletion: readChatCompletion,
     extractTerms: extractTerms,
     createSiteRetriever: createSiteRetriever
   };

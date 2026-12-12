@@ -24,8 +24,9 @@
 
   var modulePromises = {};
   function loadAiModule(name) {
-    if (window.__hcAiModules && window.__hcAiModules[name]) {
-      return Promise.resolve(window.__hcAiModules[name]);
+    var exportName = name === "note-export" ? "noteExport" : name;
+    if (window.__hcAiModules && window.__hcAiModules[exportName]) {
+      return Promise.resolve(window.__hcAiModules[exportName]);
     }
     if (modulePromises[name]) return modulePromises[name];
     modulePromises[name] = new Promise(function (resolve, reject) {
@@ -33,14 +34,17 @@
       s.async = true;
       s.src = siteUrl("shell/ai/" + name + ".js");
       s.onload = function () {
-        if (window.__hcAiModules && window.__hcAiModules[name]) {
-          resolve(window.__hcAiModules[name]);
+        if (window.__hcAiModules && window.__hcAiModules[exportName]) {
+          resolve(window.__hcAiModules[exportName]);
         } else {
           reject(new Error("模块 " + name + " 未导出"));
         }
       };
       s.onerror = function () { reject(new Error("模块 " + name + " 加载失败")); };
       document.head.appendChild(s);
+    }).catch(function (err) {
+      delete modulePromises[name];
+      throw err;
     });
     return modulePromises[name];
   }
@@ -1241,7 +1245,7 @@
 
   var cachedPageClean = { path: "", title: "", raw: "" };
   function extractPageContext(queryText, opts) {
-    var prof = (opts && opts.profile) || TOKEN_TIERS.balanced;
+    var prof = (opts && opts.profile) || cfgMod.TOKEN_TIERS.balanced;
     var skipDyn = Boolean(opts && opts.skipDynamic);
     var curPath = window.location.pathname;
     var container = document.querySelector(".hc-article") || document.querySelector("main") || document.querySelector(".wrap") || document.querySelector("article") || document.querySelector(".md-content");
@@ -1286,7 +1290,7 @@
     /* 2. 提问关键词在当前页的局部命中窗口 */
     var matchedSnippet = "";
     if (!skipDyn && prof.matchChars > 0 && queryText && fullRaw.length > prof.overviewChars) {
-      var terms = extractTerms(queryText);
+      var terms = netMod.extractTerms(queryText);
       if (terms.length) {
         var lower = fullRaw.toLowerCase();
         var bestPos = -1;
@@ -2059,17 +2063,17 @@
       if (histDrawerOpen && curMode() === m) renderHistoryDrawer();
     }
 
-    function finalizeActiveStream(mode) {
+    function finalizeActiveStream(mode, stopped) {
       var m = mode === "interactive" ? "interactive" : "direct";
       var sess = sessions[m];
       if (!sess.ctrl) return;
       var partial = sess.pendingMsg;
       if (partial) {
         var sp = splitThinkTags(partial.content || "", partial.reasoning || "");
-        if (sp.content.trim() || sp.reasoning) {
+        if (stopped || sp.content.trim() || sp.reasoning) {
           sess.history.push({
             role: "assistant",
-            content: sp.content.trim() || "（已中断生成）",
+            content: sp.content.trim() || (sp.reasoning ? "" : "已停止生成。"),
             reasoning: sp.reasoning || "",
             refs: partial.refs || [],
             skills: partial.skills || []
@@ -2081,6 +2085,10 @@
       sess.ctrl = null;
       try { c.abort(); } catch (e) {}
       if (sess.history.length) persistSession(m);
+      if (stopped && curMode() === m) {
+        setBusy(false);
+        renderHistory();
+      }
     }
 
     function openHistoryDrawer(flag, immediate) {
@@ -2442,6 +2450,14 @@
             }
             liveWrap.dataset.rawContent = liveSplit.content || pm.content || "";
           }
+        } else if (sess.lastFailed) {
+          var failure = document.createElement("div");
+          failure.className = "hc-ai-msg assistant";
+          failure.setAttribute("role", "alert");
+          failure.innerHTML = '<div class="hc-ai-bubble"><p>请求失败：' + esc(sess.lastFailed.reason) + '</p>' +
+            renderMarkdown(sess.lastFailed.tip) +
+            '<div><button type="button" class="hc-ai-retry-btn">↻ 点击重试</button></div></div>';
+          msgsEl.appendChild(failure);
         }
       }
       if (preserveScroll && sess.scrollTop !== null) {
@@ -2472,10 +2488,7 @@
       var reqMode = (opts && opts.mode) || curMode();
       var sess = sessions[reqMode];
       if (sess.ctrl) {
-        sess.ctrl.abort();
-        sess.ctrl = null;
-        sess.pendingMsg = null;
-        if (curMode() === reqMode) setBusy(false);
+        finalizeActiveStream(reqMode, true);
         return;
       }
 
@@ -2505,11 +2518,15 @@
       openHistoryDrawer(false);
       var reqSessionId = sess.sessionId || genSessionId();
       sess.sessionId = reqSessionId;
-      var prevHistoryLen = sess.history.length;
-      var historyBeforeCurrent = sess.history.slice();
-      var userMsg = { role: "user", content: content };
-      sess.history.push(userMsg);
-      persistSession(reqMode);
+      // 重试复用原问题，通过配置校验前不动历史和重试入口。
+      var retry = opts && opts.retry && sess.lastFailed && sess.lastFailed.text === content;
+      var historyBeforeCurrent = retry ? sess.history.slice(0, -1) : sess.history.slice();
+      var prevHistoryLen = historyBeforeCurrent.length;
+      sess.lastFailed = null;
+      if (!retry) {
+        sess.history.push({ role: "user", content: content });
+        persistSession(reqMode);
+      }
       if (!opts || opts.clearInput !== false) {
         sess.draft = "";
         if (curMode() === reqMode) {
@@ -2527,7 +2544,7 @@
       if (allowRespCache) {
         var cacheMap = loadRespCache();
         var hit = cacheMap[cacheKey];
-        if (hit && hit.content) {
+        if (hit && hit.complete && hit.content) {
           sess.history.push({
             role: "assistant",
             content: hit.content,
@@ -2544,18 +2561,54 @@
 
       var assistantMsg = { role: "assistant", content: "", reasoning: "", refs: [] };
       sess.pendingMsg = assistantMsg;
-      var botWrap = null;
-      var botBubble = null;
-      if (curMode() === reqMode) {
-        renderHistory();
-        botWrap = msgsEl.lastElementChild;
-        botBubble = botWrap && botWrap.querySelector(".hc-ai-bubble");
-        msgsEl.scrollTop = msgsEl.scrollHeight;
-      }
+      if (curMode() === reqMode) renderHistory();
 
       var ctrl = new AbortController();
       sess.ctrl = ctrl;
       if (curMode() === reqMode) setBusy(true);
+      var paintRaf = null;
+      var collapsedOnAnswer = false;
+
+      function isCurrentRequest() {
+        return sess.ctrl === ctrl && sess.sessionId === reqSessionId;
+      }
+
+      function flushStreamPaint() {
+        paintRaf = null;
+        if (!isCurrentRequest() || curMode() !== reqMode || sess.pendingMsg !== assistantMsg) return;
+        // 切换教学模式或保存设置后，原来的消息节点可能已被替换。
+        var botWrap = msgsEl.lastElementChild;
+        var botBubble = botWrap && botWrap.querySelector(".hc-ai-bubble");
+        if (!botBubble) return;
+        var stick = isNearBottom(msgsEl, 56);
+        var parsed = splitThinkTags(assistantMsg.content, assistantMsg.reasoning);
+        var isThinking = !parsed.content && Boolean(parsed.reasoning);
+        var forceOpen = false;
+        if (!isThinking && parsed.reasoning) {
+          if (!collapsedOnAnswer) {
+            collapsedOnAnswer = true;
+          } else {
+            var prevThink = botBubble.querySelector(".hc-ai-think");
+            if (prevThink) forceOpen = prevThink.open;
+          }
+        }
+        botBubble.innerHTML = renderAssistantHtml(assistantMsg.content, assistantMsg.reasoning, {
+          thinking: isThinking,
+          forceOpen: forceOpen
+        });
+        botWrap.dataset.rawContent = parsed.content || assistantMsg.content;
+        if (stick) msgsEl.scrollTop = msgsEl.scrollHeight;
+      }
+
+      function updateStream(content, reasoning) {
+        if (!isCurrentRequest()) return;
+        assistantMsg.content = content;
+        assistantMsg.reasoning = reasoning;
+        if (paintRaf !== null || curMode() !== reqMode) return;
+        paintRaf = window.requestAnimationFrame
+          ? window.requestAnimationFrame(flushStreamPaint)
+          : setTimeout(flushStreamPaint, 16);
+      }
 
       try {
         var reqCfg = Object.assign({}, cfg, { mode: reqMode });
@@ -2576,6 +2629,7 @@
             ? routeHelloCtfSkill(retrievalQuery, pageCtx, { maxDomains: prof.skillDomains, budget: prof.skillBudget })
             : Promise.resolve({ skills: [], contextText: "" })
         ]);
+        if (!isCurrentRequest()) return;
         var refs = ctxTasks[0];
         var skillCtx = ctxTasks[1];
         var sysPrompt = buildStableSystemPrompt(reqCfg, pageCtx);
@@ -2585,129 +2639,22 @@
           compactHistoryForApi(historyBeforeCurrent, content, dynamicCtx, reqCfg, effectiveTier)
         );
 
-        var headers = { "Content-Type": "application/json" };
-        var authHeader = resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck);
-        if (authHeader) headers["Authorization"] = authHeader;
-
         var reqBody = {
-          model: cfg.model.trim(),
+          model: reqCfg.model.trim(),
           messages: apiMessages,
           stream: true
         };
         if (prof.maxTokens > 0) reqBody.max_tokens = prof.maxTokens;
 
-        var resp = await fetch(endpointCheck.url + "/chat/completions", {
-          method: "POST",
-          headers: headers,
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          redirect: "error",
+        var resp = await netMod.requestChatCompletion({
+          endpointCheck: endpointCheck,
+          authHeader: resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck),
           signal: ctrl.signal,
-          body: JSON.stringify(reqBody)
+          body: reqBody
         });
-
-        if (!resp.ok) {
-          var errText = await resp.text().catch(function () { return ""; });
-          throw new Error("HTTP " + resp.status + (errText ? "：" + errText.slice(0, 140) : ""));
-        }
-
-        var ctype = resp.headers.get("content-type") || "";
-        var full = "";
-        var reasoning = "";
-        var paintRaf = 0;
-        var collapsedOnAnswer = false;
-
-        function cancelStreamPaint() {
-          if (paintRaf) {
-            if (window.cancelAnimationFrame) window.cancelAnimationFrame(paintRaf);
-            else clearTimeout(paintRaf);
-            paintRaf = 0;
-          }
-        }
-
-        function flushStreamPaint() {
-          paintRaf = 0;
-          if (curMode() !== reqMode || !botWrap || !botWrap.isConnected || !botBubble) return;
-          var stick = isNearBottom(msgsEl, 56);
-          var parsed = splitThinkTags(full, reasoning);
-          var isThinking = !parsed.content && Boolean(parsed.reasoning);
-          var forceOpen = false;
-          if (!isThinking && parsed.reasoning) {
-            if (!collapsedOnAnswer) {
-              collapsedOnAnswer = true;
-              forceOpen = false;
-            } else {
-              var prevThink = botBubble.querySelector(".hc-ai-think");
-              if (prevThink) forceOpen = prevThink.open;
-            }
-          }
-          botBubble.innerHTML = renderAssistantHtml(full, reasoning, {
-            thinking: isThinking,
-            forceOpen: forceOpen
-          });
-          botWrap.dataset.rawContent = parsed.content || full;
-          if (stick) msgsEl.scrollTop = msgsEl.scrollHeight;
-        }
-
-        function scheduleStreamPaint() {
-          if (paintRaf) return;
-          var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
-          paintRaf = raf(flushStreamPaint);
-        }
-
-        if (ctype.indexOf("text/event-stream") >= 0 && resp.body && resp.body.getReader) {
-          var reader = resp.body.getReader();
-          var decoder = new TextDecoder("utf-8");
-          var buf = "";
-          while (true) {
-            var step = await reader.read();
-            if (step.done) break;
-            buf += decoder.decode(step.value, { stream: true });
-            var lines = buf.split(/\r?\n/);
-            buf = lines.pop() || "";
-            for (var i = 0; i < lines.length; i++) {
-              var ln = lines[i].trim();
-              if (!ln.startsWith("data:")) continue;
-              var payload = ln.slice(5).trim();
-              if (!payload || payload === "[DONE]") continue;
-              try {
-                var chunk = JSON.parse(payload);
-                var delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta;
-                if (delta) {
-                  var rDelta = delta.reasoning_content || delta.reasoning;
-                  var cDelta = delta.content;
-                  if (rDelta) {
-                    reasoning += rDelta;
-                    assistantMsg.reasoning = reasoning;
-                  }
-                  if (cDelta) {
-                    full += cDelta;
-                    assistantMsg.content = full;
-                  }
-                  if (rDelta || cDelta) scheduleStreamPaint();
-                }
-              } catch (e) {}
-            }
-          }
-          cancelStreamPaint();
-          flushStreamPaint();
-        } else {
-          var data = await resp.json();
-          var msgObj = (data.choices && data.choices[0] && data.choices[0].message) || {};
-          full = msgObj.content || "";
-          reasoning = msgObj.reasoning_content || msgObj.reasoning || "";
-          assistantMsg.content = full || "（接口返回空内容）";
-          assistantMsg.reasoning = reasoning;
-          if (sess.sessionId !== reqSessionId) return;
-          if (curMode() === reqMode && botBubble) {
-            var stickOnce = isNearBottom(msgsEl, 56);
-            botBubble.innerHTML = renderAssistantHtml(assistantMsg.content, reasoning, { thinking: false });
-            if (stickOnce) msgsEl.scrollTop = msgsEl.scrollHeight;
-          }
-        }
-
-        if (sess.sessionId !== reqSessionId) return;
-        var finalSplit = splitThinkTags(full, reasoning);
+        var result = await netMod.readChatCompletion(resp, updateStream);
+        if (!isCurrentRequest()) return;
+        var finalSplit = splitThinkTags(result.content, result.reasoning);
         assistantMsg.content = finalSplit.content || (finalSplit.reasoning ? "" : "（接口未返回有效文本）");
         assistantMsg.reasoning = finalSplit.reasoning;
         assistantMsg.refs = refs;
@@ -2715,9 +2662,10 @@
         sess.pendingMsg = null;
         sess.history.push(assistantMsg);
         persistSession(reqMode);
-        if (allowRespCache && full) {
+        if (allowRespCache && result.cacheable && assistantMsg.content) {
           var nextCache = loadRespCache();
           nextCache[cacheKey] = {
+            complete: true,
             content: assistantMsg.content,
             reasoning: assistantMsg.reasoning || "",
             refs: refs,
@@ -2732,50 +2680,33 @@
           renderHistory(!stickEnd);
         }
       } catch (err) {
-        if (sess.sessionId !== reqSessionId) return;
-        if (err && err.name === "AbortError") {
-          var abortSplit = splitThinkTags(assistantMsg.content || "", assistantMsg.reasoning || "");
-          assistantMsg.content = abortSplit.content.trim() || (abortSplit.reasoning ? "" : "已停止生成。");
-          assistantMsg.reasoning = abortSplit.reasoning;
-          sess.pendingMsg = null;
-          sess.history.push(assistantMsg);
-          persistSession(reqMode);
-          if (curMode() === reqMode) {
-            var stickAbort = isNearBottom(msgsEl, 56);
-            if (!stickAbort) sess.scrollTop = msgsEl.scrollTop;
-            renderHistory(!stickAbort);
-          }
-        } else {
-          sess.pendingMsg = null;
-          sess.lastFailed = { text: content, selectionCtx: (opts && opts.selectionCtx) || null };
-          var reason = err && err.message ? err.message : String(err);
-          var tip = "请检查右上角设置中的 Base URL、API Key、模型名以及接口跨域（CORS）设置。";
-          if (/HTTP\s+(401|403)\b/i.test(reason)) {
-            tip = "API Key 无效、已过期或权限/额度不足，请点击右上角 ⚙ 重新填写。";
-          } else if (/HTTP\s+429\b/i.test(reason)) {
-            tip = "触发接口请求频率或额度限制（429），可稍等几秒后重试。";
-          } else if (/Failed to fetch|NetworkError|Load failed/i.test(reason)) {
-            tip = /11434|localhost|127\.0\.0\.1/i.test(cfg.baseUrl || "")
-              ? "无法连接本地服务，请确认 Ollama 已启动并配置了允许跨域（`OLLAMA_ORIGINS=*`）。"
-              : "网络连接失败或被跨域（CORS）拦截，请确认 Base URL 可访问且支持浏览器直连。";
-          }
-          if (curMode() === reqMode) {
-            if (!botBubble || !botWrap || !botWrap.isConnected) {
-              renderHistory();
-              botWrap = appendMessageDom({ role: "assistant", content: "" }, false);
-              botBubble = botWrap.querySelector(".hc-ai-bubble");
-            }
-            if (botBubble) {
-              botBubble.innerHTML = renderMarkdown("请求失败：" + reason + "\n\n" + tip) +
-                '<div><button type="button" class="hc-ai-retry-btn">↻ 点击重试</button></div>';
-            }
-          }
+        // 手动停止、切换会话时已同步保存片段，旧请求不能写回新会话。
+        if (!isCurrentRequest()) return;
+        sess.pendingMsg = null;
+        var reason = err && err.message ? err.message : String(err);
+        var tip = "请检查接口地址、模型名称和服务状态后重试。";
+        if (/(?:HTTP|接口错误)\s+(401|403)\b/i.test(reason)) {
+          tip = "API Key 无效、已过期或权限不足，请在设置中检查密钥。";
+        } else if (/(?:HTTP|接口错误)\s+429\b/i.test(reason)) {
+          tip = "请求过于频繁或额度不足，请稍后重试。";
+        } else if (/Failed to fetch|NetworkError|Load failed/i.test(reason)) {
+          tip = endpointCheck.isLoopback
+            ? "无法连接本地服务，请检查 Ollama 是否已启动并允许当前站点访问。"
+            : "请检查网络连接及接口的跨域访问设置。";
         }
+        sess.lastFailed = { text: content, selectionCtx: selectionCtx, reason: reason, tip: tip };
+        if (curMode() === reqMode) renderHistory();
       } finally {
-        if (sess.ctrl === ctrl) sess.ctrl = null;
-        if (curMode() === reqMode) {
-          setBusy(false);
-          if (isNearBottom(msgsEl, 56)) msgsEl.scrollTop = msgsEl.scrollHeight;
+        if (paintRaf !== null) {
+          if (window.cancelAnimationFrame) window.cancelAnimationFrame(paintRaf);
+          else clearTimeout(paintRaf);
+        }
+        if (sess.ctrl === ctrl) {
+          sess.ctrl = null;
+          if (curMode() === reqMode) {
+            setBusy(false);
+            if (isNearBottom(msgsEl, 56)) msgsEl.scrollTop = msgsEl.scrollHeight;
+          }
         }
       }
     }
@@ -3164,25 +3095,12 @@
               pageOverview: pageInfo.overview,
               directHistory: directList
             });
-            var headers = { "Content-Type": "application/json" };
-            var authHeader = resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck);
-            if (authHeader) headers["Authorization"] = authHeader;
-            var resp = await fetch(endpointCheck.url + "/chat/completions", {
-              method: "POST",
-              headers: headers,
-              credentials: "omit",
-              referrerPolicy: "no-referrer",
-              redirect: "error",
-              body: JSON.stringify({
-                model: cfg.model.trim(),
-                messages: reqMsgs,
-                max_tokens: 3200,
-                stream: false
-              })
+            var resp = await netMod.requestChatCompletion({
+              endpointCheck: endpointCheck,
+              authHeader: resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck),
+              body: { model: cfg.model.trim(), messages: reqMsgs, max_tokens: 3200, stream: false }
             });
-            if (!resp.ok) throw new Error("HTTP " + resp.status);
-            var data = await resp.json();
-            var content = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+            var content = (await netMod.readChatCompletion(resp)).content;
             noteMarkdown = String(content).replace(/^```(?:markdown|md)?\s*\n/i, "").replace(/\n```\s*$/, "").trim();
           } catch (err) {
             boundary.report("network", err);
@@ -3347,21 +3265,15 @@
       statusEl.textContent = "测试中…";
       statusEl.className = "hc-ai-status";
       try {
-        var headers = { "Content-Type": "application/json" };
         var typedTestKey = keyEl.value.trim();
         var testKey = typedTestKey || runtimeApiKey;
         var testKeyHost = typedTestKey ? endpointCheck.host : runtimeApiKeyHost;
-        var authHeader = resolveAuthHeader(testKey, testKeyHost, endpointCheck);
-        if (authHeader) headers["Authorization"] = authHeader;
-        var r = await fetch(endpointCheck.url + "/chat/completions", {
-          method: "POST",
-          headers: headers,
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          redirect: "error",
-          body: JSON.stringify({ model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 8 })
+        var resp = await netMod.requestChatCompletion({
+          endpointCheck: endpointCheck,
+          authHeader: resolveAuthHeader(testKey, testKeyHost, endpointCheck),
+          body: { model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 8 }
         });
-        if (!r.ok) throw new Error("HTTP " + r.status);
+        await netMod.readChatCompletion(resp);
         statusEl.textContent = "连接成功";
         statusEl.className = "hc-ai-status ok";
       } catch (e) {
@@ -3409,10 +3321,7 @@
       pulseAnim(sendEl, "hc-ai-anim-send", 330);
       var sess = curSession();
       if (sess.ctrl) {
-        sess.ctrl.abort();
-        sess.ctrl = null;
-        sess.pendingMsg = null;
-        setBusy(false);
+        finalizeActiveStream(curMode(), true);
       } else {
         submitComposer();
       }
@@ -3526,13 +3435,10 @@
         var rsess = curSession();
         if (rsess.ctrl || !rsess.lastFailed) return;
         var failed = rsess.lastFailed;
-        rsess.lastFailed = null;
-        if (rsess.history.length && rsess.history[rsess.history.length - 1].role === "user") {
-          rsess.history.pop();
-          persistSession(curMode());
-        }
         sendPrompt(failed.text, {
           mode: curMode(),
+          retry: true,
+          bypassCache: true,
           clearInput: false,
           selectionCtx: failed.selectionCtx
         });
@@ -3921,54 +3827,45 @@
     renderHistory();
     handleOpenRouterOAuthCallback();
 
-    var staleLauncher = document.getElementById("hc-ai-launcher");
-    if (staleLauncher && staleLauncher.parentNode) staleLauncher.parentNode.removeChild(staleLauncher);
-    var staleTip = document.getElementById("hc-ai-launcher-tip");
-    if (staleTip && staleTip.parentNode) staleTip.parentNode.removeChild(staleTip);
     if (window.__hcAiAutoOpen) {
       window.__hcAiAutoOpen = false;
       openPanel(true);
     }
+    var staleLauncher = document.getElementById("hc-ai-launcher");
+    if (staleLauncher && staleLauncher.parentNode) staleLauncher.parentNode.removeChild(staleLauncher);
+    var staleTip = document.getElementById("hc-ai-launcher-tip");
+    if (staleTip && staleTip.parentNode) staleTip.parentNode.removeChild(staleTip);
     if (window.__hcAiShowSelOnLoad) {
       window.__hcAiShowSelOnLoad = false;
       setTimeout(refreshSelectionBar, 20);
     }
   }
 
-  function sleepMs(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
-
   async function safeMount() {
+    var partialMount = false;
     try {
+      // 入口已并行预加载，执行时需先注册各模块依赖。
+      var config = await loadAiModule("config");
+      var storage = loadAiModule("storage");
       var mods = await Promise.all([
-        loadAiModule("config"),
-        loadAiModule("storage"),
+        config,
+        storage,
         loadAiModule("markdown"),
-        loadAiModule("session"),
+        storage.then(function () { return loadAiModule("session"); }),
         loadAiModule("network")
       ]);
       bindCoreModules(mods);
-      var minWait = typeof window.__hcAiMinLoadMs === "number" ? window.__hcAiMinLoadMs : 350;
-      var elapsed = typeof window.__hcAiLoadStart === "number" ? (Date.now() - window.__hcAiLoadStart) : minWait;
-      var remain = Math.max(0, Math.min(2000, minWait - elapsed));
-      if (remain > 0) await sleepMs(remain);
-      if (window.requestAnimationFrame) {
-        await new Promise(function (resolve) { window.requestAnimationFrame(resolve); });
-      }
-      boundary.safeSync("init", mount);
-      try { sessionStorage.setItem("hc-ai-warm", "1"); } catch (e) {}
+      partialMount = true;
+      mount();
     } catch (err) {
-      var lb = document.getElementById("hc-ai-launcher");
-      var lt = document.getElementById("hc-ai-launcher-tip");
-      if (lb) {
-        lb.disabled = false;
-        lb.style.opacity = "1";
-        lb.style.cursor = "pointer";
-        lb.title = "CTF 助教初始化失败，点击重试";
-      }
-      if (lt) lt.hidden = true;
       window.__hcAiWidget = false;
+      if (partialMount) {
+        ["hc-ai-btn", "hc-ai-panel", "hc-ai-sel", "hc-ai-style"].forEach(function (id) {
+          var node = document.getElementById(id);
+          if (node) node.remove();
+        });
+      }
+      if (scriptEl && scriptEl.onAiInitError) scriptEl.onAiInitError(partialMount);
       if (window.console && console.warn) {
         console.warn("[CTF 助教] 初始化异常，已安全降级：", err);
       }

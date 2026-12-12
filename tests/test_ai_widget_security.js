@@ -11,10 +11,10 @@ const networkSrc = read("docs/shell/ai/network.js");
 const noteExportSrc = read("docs/shell/ai/note-export.js");
 const configSrc = read("docs/shell/ai/config.js");
 
-// 1. 仅点击触发加载 + loading、热加载免等待与核心模块预加载
+// 1. 仅点击触发加载 + loading、启动免等待与核心模块预加载
 assert(!shellSrc.includes("onSelWake"), "不应在未点击前通过划词自动加载 ai-widget.js");
 assert(shellSrc.includes('tip.textContent = "正在加载 CTF 助教…";'), "点击后应展示 loading 提示");
-assert(shellSrc.includes("window.__hcAiMinLoadMs ="), "点击后应配置平滑缓冲时长");
+assert(!widgetSrc.includes("__hcAiMinLoadMs"), "模块就绪后应直接挂载");
 assert(shellSrc.includes('link.rel = "preload";'), "点击后应并行预加载核心 AI 模块");
 assert(widgetSrc.includes("ensureNoteExportModule"), "笔记导出模块应在使用时按需懒加载");
 
@@ -33,7 +33,10 @@ const checkFetchHardening = (srcText, marker, label) => {
   });
 };
 
-checkFetchHardening(widgetSrc, 'fetch(endpointCheck.url + "/chat/completions"', "widget chat/completions");
+assert(!widgetSrc.includes('"/chat/completions"'), "聊天、导出笔记和连接测试均应使用统一的网络模块");
+assert(widgetSrc.includes("netMod.requestChatCompletion("), "聊天请求应通过网络模块发送");
+assert(widgetSrc.includes("netMod.readChatCompletion("), "聊天响应应通过网络模块解析");
+checkFetchHardening(widgetSrc, 'fetch("https://openrouter.ai/api/v1/auth/keys"', "widget OpenRouter OAuth");
 const reqChatIdx = networkSrc.indexOf("async function requestChatCompletion(opts)");
 assert(reqChatIdx >= 0, "未找到 requestChatCompletion");
 const reqChatBlk = networkSrc.slice(reqChatIdx, reqChatIdx + 600);

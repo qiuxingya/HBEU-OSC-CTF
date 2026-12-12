@@ -300,7 +300,6 @@
         tip.hidden = true;
       }
 
-      var AI_WARM_KEY = "hc-ai-warm";
       var CORE_AI_MODULES = ["config", "storage", "markdown", "session", "network"];
 
       function preloadCoreAiModules() {
@@ -325,37 +324,47 @@
         if (window.__hcAiWidget || loading) return;
         loading = true;
         window.__hcAiAutoOpen = true;
-        window.__hcAiLoadStart = Date.now();
-        var warm = false;
-        try { warm = sessionStorage.getItem(AI_WARM_KEY) === "1"; } catch (e) {}
-        window.__hcAiMinLoadMs = warm ? 0 : 350;
         btn.disabled = true;
         btn.style.opacity = ".86";
         btn.style.cursor = "wait";
         btn.innerHTML = SPIN_SVG;
         btn.title = "正在加载 CTF 助教…";
+        tip.textContent = btn.title;
+        btn.setAttribute("aria-label", btn.title);
         tip.hidden = false;
-        preloadCoreAiModules();
+        try { preloadCoreAiModules(); } catch (e) { /* Optional browser hint. */ }
         var s = document.createElement("script");
         s.async = true;
         s.src = siteUrl("shell/ai-widget.js");
+        s.onAiInitError = function (partialMount) {
+          if (partialMount) {
+            btn.removeEventListener("click", triggerLoad);
+            document.removeEventListener("keydown", onAiKey);
+            btn.addEventListener("click", function () { window.location.reload(); });
+          }
+          resetLauncher(partialMount ? "CTF 助教初始化失败，点击刷新页面" : "CTF 助教初始化失败，点击重试");
+          btn.setAttribute("aria-label", btn.title);
+          tip.textContent = btn.title;
+          tip.hidden = false;
+        };
         s.onerror = function () {
-          resetLauncher("CTF 助教加载失败，点击重试");
+          s.onAiInitError(false);
         };
         document.body.appendChild(s);
       }
 
       btn.addEventListener("click", triggerLoad);
-      document.addEventListener("keydown", function onAiKey(e) {
+      function onAiKey(e) {
         if (window.__hcAiWidget) {
-          document.removeEventListener("keydown", onAiKey);
+          if (!btn.isConnected) document.removeEventListener("keydown", onAiKey);
           return;
         }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "/") {
           e.preventDefault();
           triggerLoad();
         }
-      });
+      }
+      document.addEventListener("keydown", onAiKey);
       document.body.appendChild(tip);
       document.body.appendChild(btn);
       try {

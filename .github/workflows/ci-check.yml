@@ -32,13 +32,7 @@ jobs:
       - name: Run unit tests and security checks
         run: |
           python -m unittest discover -s tests -v
-          node tests/test_ai_config.js
-          node tests/test_ai_storage.js
-          node tests/test_ai_markdown.js
-          node tests/test_ai_session.js
-          node tests/test_ai_network.js
-          node tests/test_ai_note_export.js
-          node tests/test_ai_widget_security.js
+          node --test tests/test_ai_*.js
 
       - name: Run repository checks
         run: python scripts/check_repo.py
