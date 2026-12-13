@@ -105,6 +105,37 @@
     return newKey;
   }
 
+  // 每轮问答独立计时。只在开始请求、收到正文或推理时续期，SSE 心跳不算进展。
+  function createChatDeadline(controller) {
+    var timer = null;
+    var rejectWait;
+    var stopped = new Promise(function (_, reject) { rejectWait = reject; });
+    function onStop() {
+      rejectWait(controller.signal.reason || new Error("已停止"));
+    }
+    function progress() {
+      if (controller.signal.aborted) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(function () {
+        var err = new Error("等待回复超时");
+        err.name = "TimeoutError";
+        // 同步解除等待，包括不接受 AbortSignal 的共享检索任务。
+        rejectWait(err);
+        controller.abort();
+      }, 120000);
+    }
+    controller.signal.addEventListener("abort", onStop, { once: true });
+    progress();
+    return {
+      wait: function (task) { return Promise.race([task, stopped]); },
+      progress: progress,
+      dispose: function () {
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", onStop);
+      }
+    };
+  }
+
   async function requestChatCompletion(opts) {
     var doFetch = (opts && opts.fetchImpl) || fetch;
     var endpointCheck = opts && opts.endpointCheck;
@@ -269,25 +300,46 @@
     var skillRouterPromise = null;
     var skillBundleCache = {};
 
+    // 站内索引是可选上下文：请求和读取正文共用短预算，不能耗尽整轮问答时限。
+    async function readSiteIndex() {
+      var controller = new AbortController();
+      var timer;
+      try {
+        var timeout = new Promise(function (_, reject) {
+          timer = setTimeout(function () {
+            reject(new Error("站内索引加载超时"));
+            controller.abort();
+          }, 4000);
+        });
+        var request = fetch(siteUrl("search/search_index.json"), { signal: controller.signal })
+          .then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); });
+        var data = await Promise.race([request, timeout]);
+        if (!data || !Array.isArray(data.docs)) throw new Error("站内索引格式无效");
+        return data.docs.filter(function (d) {
+          return d && typeof d.location === "string" && d.location.trim() && typeof d.text === "string";
+        }).map(function (d) {
+          return {
+            location: d.location.trim(),
+            title: typeof d.title === "string" ? d.title : "",
+            text: d.text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+          };
+        }).filter(function (d) { return d.text; });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function loadSiteIndex() {
       if (searchIndexCache) return Promise.resolve(searchIndexCache);
-      if (searchIndexPromise) return searchIndexPromise;
-      searchIndexPromise = fetch(siteUrl("search/search_index.json"))
-        .then(function (r) { if (!r.ok) throw new Error("index " + r.status); return r.json(); })
-        .then(function (data) {
-          searchIndexCache = (data.docs || []).map(function (d) {
-            return {
-              location: d.location || "",
-              title: d.title || "",
-              text: (d.text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
-            };
-          });
-          return searchIndexCache;
-        })
-        .catch(function (err) {
-          if (typeof onError === "function") onError("network", err);
-          return [];
+      if (!searchIndexPromise) {
+        searchIndexPromise = readSiteIndex().then(function (docs) {
+          if (docs.length) searchIndexCache = docs;
+          return docs;
+        }).finally(function () {
+          // 共享同一次加载，但不让失败或空索引永久阻断后续提问。
+          searchIndexPromise = null;
         });
+      }
       return searchIndexPromise;
     }
 
@@ -319,7 +371,7 @@
               title: d.title || d.location,
               location: d.location,
               url: siteUrl(d.location),
-              snippet: d.text.slice(start, start + 320),
+              snippet: firstPos < 0 ? "" : d.text.slice(start, start + 320),
               score: score
             });
           }
@@ -336,6 +388,9 @@
           top.push(scored[k]);
         }
         return top;
+      }).catch(function (err) {
+        if (typeof onError === "function") onError("network", err);
+        return [];
       });
     }
 
@@ -475,6 +530,7 @@
     generatePkcePair: generatePkcePair,
     buildOpenRouterAuthUrl: buildOpenRouterAuthUrl,
     exchangeOpenRouterKey: exchangeOpenRouterKey,
+    createChatDeadline: createChatDeadline,
     requestChatCompletion: requestChatCompletion,
     parseSseChunk: parseSseChunk,
     readChatCompletion: readChatCompletion,
