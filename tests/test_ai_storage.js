@@ -54,4 +54,54 @@ storageMod.clearAllSensitiveData({ localStorage: ls, sessionStorage: ss });
 assert.strictEqual(storageMod.loadSessionKey("api.deepseek.com", { sessionStorage: ss }), "");
 assert(!Object.prototype.hasOwnProperty.call(ls._map, "hc-ai-sessions-direct-v1"));
 
-console.log("AI_STORAGE_TESTS_OK");
+const { test } = require("node:test");
+const config = require("../docs/shell/ai/config.js");
+
+test("存储已满时，不裁剪内存列表、不切换会话、不覆盖原有快照", () => {
+  const key = config.SESSIONS_KEYS.direct;
+  const local = makeStore({ [key]: "old-snapshot" });
+  const failures = [];
+  let attempts = 0;
+  local.setItem = () => { attempts++; throw new Error("quota"); };
+  const opts = { localStorage: local, onError(scope) { failures.push(scope); } };
+  const saved = storageMod.saveSessionStore("direct", { activeId: "s1", list: store.list.slice(0, 4) }, opts);
+  assert.equal(saved.activeId, "s1");
+  assert.equal(saved.list.length, 4);
+  assert.equal(attempts, 1);
+  assert.deepEqual(failures, ["storage"]);
+  assert.equal(local.getItem(key), "old-snapshot");
+  const restored = makeStore();
+  storageMod.saveSessionStore("direct", saved, { localStorage: restored });
+  assert.equal(storageMod.loadSessionStore("direct", { localStorage: restored }).list.length, 4);
+});
+
+test("损坏或角色无效的消息不会挤掉正常消息；兼容旧记录", () => {
+  const valid = { role: "user", content: "保留这一条" };
+  const mixed = [null, 42, { role: "system", content: "不导入" },
+    { role: "assistant", content: [] }, { role: "assistant", content: "", reasoning: {} }, valid];
+  const local = makeStore({
+    [config.SESSIONS_KEYS.direct]: JSON.stringify({
+      activeId: "ok", list: [null, { id: "broken", messages: [null] }, { id: "ok", messages: mixed }]
+    }),
+    [config.HIST_KEYS.interactive]: JSON.stringify(mixed)
+  });
+  let warned = false;
+  const opts = { localStorage: local, onError() { warned = true; } };
+  const result = storageMod.loadSessionStore("direct", opts);
+  assert.equal(result.activeId, "ok");
+  assert.equal(result.list.length, 1);
+  assert.deepEqual(result.list[0].messages, [valid]);
+  assert.deepEqual(storageMod.loadHistory("interactive", opts), [valid]);
+  assert(warned);
+});
+
+test("设置与标签页密钥分别返回写入结果，失败时不改用本地存储", () => {
+  const broken = makeStore();
+  broken.setItem = () => { throw new Error("blocked"); };
+  const local = makeStore();
+  assert.equal(config.saveCfg({ model: "test" }, broken), false);
+  assert.equal(storageMod.saveSessionKey("synthetic", "example.test", { localStorage: local, sessionStorage: broken }), false);
+  assert.deepEqual(local._map, {});
+  assert.equal(config.saveCfg({ model: "test" }, local), true);
+  assert.equal(storageMod.saveSessionKey("synthetic", "example.test", { sessionStorage: makeStore() }), true);
+});

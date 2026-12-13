@@ -39,21 +39,22 @@
   var RESP_CACHE_KEY = "hc-ai-resp-cache-v1";
   var OR_PKCE_KEY = "hc-ai-or-pkce-v1";
 
+  // historyChars 只约束本轮附带的历史正文（JS 字符串长度），不是模型 token 上限。
   var TOKEN_TIERS = {
     eco: {
       overviewChars: 600, visibleChars: 450, matchChars: 0,
       skillDomains: 1, skillBudget: 500, refCount: 3, refSnippetChars: 0,
-      historyLimit: 4, oldMsgMax: 360, maxTokens: 900
+      historyLimit: 4, historyChars: 6000, oldMsgMax: 360, maxTokens: 900
     },
     balanced: {
       overviewChars: 1100, visibleChars: 700, matchChars: 600,
       skillDomains: 1, skillBudget: 1000, refCount: 5, refSnippetChars: 90,
-      historyLimit: 6, oldMsgMax: 650, maxTokens: 0
+      historyLimit: 6, historyChars: 12000, oldMsgMax: 650, maxTokens: 0
     },
     full: {
       overviewChars: 2000, visibleChars: 1100, matchChars: 900,
       skillDomains: 2, skillBudget: 2600, refCount: 5, refSnippetChars: 280,
-      historyLimit: 10, oldMsgMax: 0, maxTokens: 0
+      historyLimit: 10, historyChars: 24000, oldMsgMax: 0, maxTokens: 0
     }
   };
 
@@ -221,16 +222,21 @@
   }
 
   function addCustomHost(cfg, raw) {
-    var host = normalizeHostname(raw);
+    var text = String(raw || "").trim();
     var cur = sanitizeCustomHosts(cfg && cfg.customHosts);
-    if (!host) {
-      return { ok: false, msg: "域名格式不合法，请输入如 api.example.com 或完整 https:// 地址", customHosts: cur };
-    }
+    function invalid(msg) { return { ok: false, msg: msg, customHosts: cur }; }
+    if (!text) return invalid("请填写要添加的域名。");
+    if (text.includes("*")) return invalid("请填写完整域名，不支持通配符。");
+    if (/[?#@]/.test(text)) return invalid("请移除凭据、查询参数和锚点，仅填写域名或 HTTPS 地址。");
+    var isUrl = /^https:\/\/[^/]/i.test(text);
+    if (!isUrl && /[:/]/.test(text)) return invalid("请填写纯域名，或以 https:// 开头的完整地址。");
+    var host = normalizeHostname(text);
+    if (!host) return invalid("域名格式不正确，例如 api.example.com。");
     if (OFFICIAL_HOSTS[host]) {
       return { ok: true, host: host, alreadyOfficial: true, msg: "该域名已在默认官方白名单中", customHosts: cur };
     }
     if (cur.indexOf(host) >= 0) {
-      return { ok: true, host: host, msg: "该域名已在自定义白名单中", customHosts: cur };
+      return { ok: true, host: host, alreadyAdded: true, msg: "该域名已在自定义白名单中", customHosts: cur };
     }
     if (cur.length >= MAX_CUSTOM_HOSTS) {
       return { ok: false, msg: "自定义白名单最多保留 " + MAX_CUSTOM_HOSTS + " 个域名", customHosts: cur };
@@ -263,14 +269,16 @@
 
   function saveCfg(cfg, storage, onError) {
     var ls = resolveLocalStorage(storage);
-    if (!ls) return;
+    if (!ls) return false;
     try {
       var clean = Object.assign({}, DEFAULT_CFG, cfg || {});
       delete clean.apiKey;
       clean.customHosts = sanitizeCustomHosts(clean.customHosts);
       ls.setItem(CFG_KEY, JSON.stringify(clean));
+      return true;
     } catch (err) {
       if (typeof onError === "function") onError("storage", err);
+      return false;
     }
   }
 

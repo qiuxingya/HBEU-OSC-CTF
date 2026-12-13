@@ -167,6 +167,8 @@
       refs.forEach(function (r) {
         pushJumpItem(r.title, r.location, r.section, r.snippet);
       });
+    } else if (cfg && cfg.useSiteRag) {
+      parts.push("本轮站内检索未提供可引用资料。可依据已有知识和其他已提供的上下文回答，不要声称检索命中或编造站内出处。");
     }
     if (cfg && cfg.useSkill && skillCtx && Array.isArray(skillCtx.skills)) {
       skillCtx.skills.forEach(function (s) {
@@ -228,21 +230,45 @@
     if (maxLen > 0 && text.length > maxLen) {
       var head = Math.max(80, Math.floor(maxLen * 0.7));
       var tail = Math.max(40, Math.floor(maxLen * 0.2));
-      text = text.slice(0, head) + "\n…（历史消息已精简）…\n" + text.slice(-tail);
+      // 不把 emoji 等字符的 UTF-16 代理对切成两半。
+      text = text.slice(0, head).replace(/[\uD800-\uDBFF]$/, "") +
+        "\n…（历史消息已精简）…\n" + text.slice(-tail).replace(/^[\uDC00-\uDFFF]/, "");
     }
     return text;
   }
 
   function compactHistoryForApi(historyWithoutCurrent, currentContent, dynamicCtx, cfg, effectiveTier) {
     var prof = cfgMod.getTierProfile(cfg, effectiveTier);
-    var slice = (historyWithoutCurrent || []).slice(-prof.historyLimit);
-    var msgs = slice.map(function (m, idx) {
-      var isRecent = idx >= slice.length - 2;
-      var body = (!isRecent && prof.oldMsgMax > 0)
-        ? compactMessageContent(m.content, prof.oldMsgMax)
-        : m.content;
-      return { role: m.role, content: body };
-    });
+    var history = (historyWithoutCurrent || []).slice(-prof.historyLimit);
+    var remaining = prof.historyChars;
+    var msgs = [];
+    var hasRecentPair = false;
+    // 从最近的问答开始分配预算。仅裁剪发送副本，不改本地历史或本轮问题。
+    while (history.length && remaining > 0) {
+      var last = history.pop();
+      var answer = last && last.role === "assistant" ? last : null;
+      var question = answer ? history.pop() : last;
+      if (!question || question.role !== "user") continue;
+      var q = question.content || "";
+      var a = answer && answer.content || "";
+      if (hasRecentPair && prof.oldMsgMax > 0) {
+        if (q.length > prof.oldMsgMax) q = compactMessageContent(q, prof.oldMsgMax);
+        if (a.length > prof.oldMsgMax) a = compactMessageContent(a, prof.oldMsgMax);
+      }
+      if (q.length + a.length > remaining) {
+        // 空间不足时不附带零碎的旧问答。超长单轮先保留短的一方，余量给另一方。
+        if (remaining < (answer ? 512 : 256)) break;
+        var qLimit = Math.max(Math.floor(remaining / 2), remaining - a.length);
+        if (q.length > qLimit) q = compactMessageContent(q, qLimit);
+        if (a.length > remaining - q.length) a = compactMessageContent(a, remaining - q.length);
+      }
+      if (answer) {
+        msgs.unshift({ role: "assistant", content: a });
+        hasRecentPair = true;
+      }
+      msgs.unshift({ role: "user", content: q });
+      remaining -= q.length + a.length;
+    }
     var userFinal = dynamicCtx ? (currentContent + "\n\n---\n" + dynamicCtx) : currentContent;
     msgs.push({ role: "user", content: userFinal });
     return msgs;

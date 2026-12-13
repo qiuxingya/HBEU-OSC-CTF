@@ -111,3 +111,13 @@ test("实际请求传递取消信号和防护选项，错误不回显上游正�
   });
   await assert.rejects(request, /^Error: HTTP 403$/);
 });
+
+test("EOF 截断多字节字符时拒绝整条回答，既不补乱码也不保留读取锁", async () => {
+  // 用注释隔离 UTF-8 解码错误，避免误测成 JSON 解析失败。
+  const bytes = new TextEncoder().encode(delta({ content: "前文" }) + ": 尾");
+  const updates = [];
+  const response = sse(bytes.subarray(0, -1));
+  await assert.rejects(readChatCompletion(response, text => updates.push(text)));
+  assert.deepEqual(updates, ["前文"]);
+  assert.equal(response.body.locked, false);
+});

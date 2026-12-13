@@ -52,14 +52,16 @@
 
   function saveSessionKey(key, host, opts) {
     var ss = getSessionStore(opts);
-    if (!ss) return;
+    if (!ss) return false;
     try {
       var k = String(key || "").trim();
       var h = String(host || "").toLowerCase().trim();
       if (k && h) ss.setItem(cfgMod.SESSION_KEY, JSON.stringify({ host: h, key: k }));
       else ss.removeItem(cfgMod.SESSION_KEY);
+      return true;
     } catch (err) {
       reportErr(opts, "storage", err);
+      return false;
     }
   }
 
@@ -69,6 +71,15 @@
     [cfgMod.LEGACY_VAULT_KEY, cfgMod.LOCAL_KEY, "hc-ai-key-v1"].forEach(function (k) {
       try { ls.removeItem(k); } catch (e) {}
     });
+  }
+
+  function validMessages(arr, opts) {
+    var messages = arr.filter(function (msg) {
+      return msg && (msg.role === "user" || msg.role === "assistant") &&
+        typeof msg.content === "string" && (msg.reasoning == null || typeof msg.reasoning === "string");
+    });
+    if (messages.length !== arr.length) reportErr(opts, "storage", new Error("部分历史消息格式无效"));
+    return messages.slice(-cfgMod.MAX_HISTORY);
   }
 
   function loadHistory(mode, opts) {
@@ -81,7 +92,7 @@
         var raw = ls.getItem(key);
         if (raw !== null) {
           var arr = JSON.parse(raw || "[]");
-          if (Array.isArray(arr)) return arr.slice(-cfgMod.MAX_HISTORY);
+          if (Array.isArray(arr)) return validMessages(arr, opts);
         }
       }
       if (ss) {
@@ -89,7 +100,7 @@
         if (sRaw !== null) {
           var sArr = JSON.parse(sRaw || "[]");
           if (Array.isArray(sArr)) {
-            var trimmed = sArr.slice(-cfgMod.MAX_HISTORY);
+            var trimmed = validMessages(sArr, opts);
             if (ls) {
               try { ls.setItem(key, JSON.stringify(trimmed)); } catch (e) {}
             }
@@ -161,45 +172,42 @@
       activeId = null;
     }
     var payload = { activeId: activeId, list: safeList };
-    if (ls) {
-      try {
-        ls.setItem(cfgMod.SESSIONS_KEYS[m], JSON.stringify(payload));
-      } catch (err) {
-        if (safeList.length > 1) {
-          try {
-            payload.list = safeList.slice(0, Math.max(1, Math.floor(safeList.length / 2)));
-            if (payload.activeId && !payload.list.some(function (it) { return it.id === payload.activeId; })) {
-              payload.activeId = payload.list[0].id;
-            }
-            ls.setItem(cfgMod.SESSIONS_KEYS[m], JSON.stringify(payload));
-          } catch (err2) {
-            reportErr(opts, "storage", err2);
-          }
-        } else {
-          reportErr(opts, "storage", err);
-        }
-      }
+    // 写入失败时保留旧快照和内存中的全部会话，不截掉一半或切换当前会话。
+    try {
+      if (!ls) throw new Error("本地存储不可用");
+      ls.setItem(cfgMod.SESSIONS_KEYS[m], JSON.stringify(payload));
+    } catch (err) {
+      reportErr(opts, "storage", err);
+      return payload;
     }
     var activeItem = payload.activeId ? payload.list.find(function (it) { return it && it.id === payload.activeId; }) : null;
-    saveHistory(m, activeItem && Array.isArray(activeItem.messages) ? activeItem.messages : [], opts);
+    // 旧版兼容副本不影响完整快照的保存结果。
+    saveHistory(m, activeItem && Array.isArray(activeItem.messages) ? activeItem.messages : [], { localStorage: ls });
     return payload;
   }
 
-  function normalizeParsedStore(parsed) {
+  function normalizeParsedStore(parsed, opts) {
     if (!parsed || !Array.isArray(parsed.list)) return null;
     var cleanList = parsed.list
-      .filter(function (it) { return it && it.id && Array.isArray(it.messages) && it.messages.length > 0; })
+      .filter(function (it) {
+        return it && typeof it.id === "string" && it.id && Array.isArray(it.messages);
+      })
       .map(function (it) {
+        var messages = validMessages(it.messages, opts);
         return {
-          id: String(it.id),
-          title: String(it.title || deriveSessionTitle(it.messages)),
+          id: it.id,
+          title: typeof it.title === "string" && it.title ? it.title : deriveSessionTitle(messages),
           customTitle: Boolean(it.customTitle),
           updatedAt: typeof it.updatedAt === "number" ? it.updatedAt : Date.now(),
-          messages: it.messages.slice(-cfgMod.MAX_HISTORY)
+          messages: messages
         };
       })
+      .filter(function (it) { return it.messages.length > 0; })
       .sort(function (a, b) { return b.updatedAt - a.updatedAt; })
       .slice(0, cfgMod.MAX_SAVED_SESSIONS);
+    if (cleanList.length < Math.min(parsed.list.length, cfgMod.MAX_SAVED_SESSIONS)) {
+      reportErr(opts, "storage", new Error("部分会话格式无效"));
+    }
     var act = parsed.activeId && cleanList.some(function (it) { return it.id === parsed.activeId; })
       ? parsed.activeId
       : null;
@@ -214,14 +222,14 @@
       if (ls) {
         var raw = ls.getItem(cfgMod.SESSIONS_KEYS[m]);
         if (raw !== null) {
-          var norm = normalizeParsedStore(JSON.parse(raw || "null"));
+          var norm = normalizeParsedStore(JSON.parse(raw || "null"), opts);
           if (norm) return norm;
         }
       }
       if (ss) {
         var sRaw = ss.getItem(cfgMod.SESSIONS_KEYS[m]);
         if (sRaw !== null) {
-          var sNorm = normalizeParsedStore(JSON.parse(sRaw || "null"));
+          var sNorm = normalizeParsedStore(JSON.parse(sRaw || "null"), opts);
           if (sNorm && sNorm.list.length) {
             return saveSessionStore(m, sNorm, opts);
           }

@@ -10,10 +10,10 @@
    ============================================================ */
 (function () {
   "use strict";
-  if (window.__hcAiWidget) return;
+  var scriptEl = document.currentScript;
+  if (window.__hcAiWidget || (scriptEl && scriptEl.hcAiExpired)) return;
   window.__hcAiWidget = true;
 
-  var scriptEl = document.currentScript;
   var SITE_ROOT = scriptEl && scriptEl.src
     ? new URL("../", scriptEl.src)
     : new URL("./", window.location.href);
@@ -107,14 +107,34 @@
   function extractHost(u) { return cfgMod.extractHost(u); }
   function isPresetNeedKey(cfg) { return cfgMod.isPresetNeedKey(cfg); }
   function loadCfg() { return cfgMod.loadCfg(undefined, boundary.report); }
-  function saveCfg(cfg) { return cfgMod.saveCfg(cfg, undefined, boundary.report); }
+  var storageNotice, storageIssues = {};
+  function syncStorageNotice() {
+    if (!storageNotice) return;
+    var messages = [];
+    if (storageIssues.settings) messages.push("设置未保存");
+    if (storageIssues.direct || storageIssues.interactive) messages.push("部分对话未能读取或保存");
+    storageNotice.hidden = !messages.length;
+    storageNotice.textContent = messages.length ? messages.join("，") + "。仍可聊天，刷新前请复制重要内容。" : "";
+  }
+  function saveCfg(cfg) {
+    storageIssues.settings = !cfgMod.saveCfg(cfg);
+    syncStorageNotice();
+    return !storageIssues.settings;
+  }
   function loadSessionKey(h) { return storageMod.loadSessionKey(h, { onError: boundary.report }); }
   function saveSessionKey(k, h) { return storageMod.saveSessionKey(k, h, { onError: boundary.report }); }
   function saveLocalKey() { return storageMod.clearLegacyLocalKeys({ onError: boundary.report }); }
   function genSessionId() { return storageMod.genSessionId(); }
   function formatSessionTime(ts) { return storageMod.formatSessionTime(ts); }
-  function loadSessionStore(m) { return storageMod.loadSessionStore(m, { onError: boundary.report }); }
-  function saveSessionStore(m, s) { return storageMod.saveSessionStore(m, s, { onError: boundary.report }); }
+  function loadSessionStore(m) {
+    return storageMod.loadSessionStore(m, { onError: function () { storageIssues[m] = true; } });
+  }
+  function saveSessionStore(m, s) {
+    storageIssues[m] = false;
+    var stored = storageMod.saveSessionStore(m, s, { onError: function () { storageIssues[m] = true; } });
+    syncStorageNotice();
+    return stored;
+  }
   function loadRespCache() { return storageMod.loadRespCache({ onError: boundary.report }); }
   function saveRespCache(map) { return storageMod.saveRespCache(map, { onError: boundary.report }); }
   function upsertSessionInStore(st, sid, msgs) { return sessionMod.upsertSessionInStore(st, sid, msgs); }
@@ -284,7 +304,7 @@
     --ai-glass: rgba(255, 255, 255, .84);
     --ai-glass-hi: rgba(255, 255, 255, .75);
     position: fixed; right: 24px; bottom: 82px; z-index: 9991;
-    width: 420px; max-width: calc(100vw - 24px);
+    width: 420px; max-width: calc(100vw - 24px); padding: 0;
     height: min(640px, calc(100vh - 108px));
     background: var(--ai-bg); color: var(--ai-fg);
     border: 1px solid var(--ai-line); border-radius: 18px;
@@ -471,6 +491,22 @@
   }
   .hc-ai-hist-new svg { width: 12px; height: 12px; }
   .hc-ai-hist-new:hover { opacity: .88; }
+  .hc-ai-hist-search {
+    display: flex; align-items: center; gap: 6px; padding: 9px 12px 0;
+  }
+  .hc-ai-hist-search[hidden] { display: none; }
+  .hc-ai-hist-search input {
+    flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--ai-line);
+    border-radius: 8px; background: var(--ai-wash); color: var(--ai-fg);
+    font: 13px/1.35 var(--ai-sans);
+  }
+  .hc-ai-hist-clear {
+    border: 0; border-radius: 7px; padding: 7px; background: var(--ai-accent-soft);
+    color: var(--ai-accent); font: 600 12px/1.4 var(--ai-sans); cursor: pointer;
+  }
+  .hc-ai-hist-search :focus-visible, .hc-ai-hist-name:focus-visible {
+    outline: 2px solid var(--ai-accent); outline-offset: 1px;
+  }
   .hc-ai-hist-list {
     flex: 1; overflow-y: auto; padding: 10px 12px 14px;
     display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin;
@@ -493,7 +529,8 @@
   .hc-ai-hist-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .hc-ai-hist-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hc-ai-hist-name {
-    font-size: 12.8px; font-weight: 600; color: var(--ai-fg);
+    min-width: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
+    font-family: var(--ai-sans); font-size: 12.8px; font-weight: 600; color: var(--ai-fg);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .hc-ai-hist-badge {
@@ -549,19 +586,29 @@
   #hc-ai-panel.dark .hc-ai-conn-badge.nokey { color: #fbbf24; }
 
   .hc-ai-set-scroll {
-    flex: 1; overflow-y: auto; padding: 12px 13px 14px; scrollbar-width: thin;
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    scroll-padding-block: 6px; padding: 12px 13px 14px; scrollbar-width: thin;
     display: flex; flex-direction: column; gap: 11px;
   }
   .hc-ai-set-card {
+    flex-shrink: 0; min-width: 0;
     background: var(--ai-wash); border: 1px solid var(--ai-line);
     border-radius: 13px; padding: 11px 12px;
   }
   .hc-ai-set-sec {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    margin-bottom: 9px;
+    margin-bottom: 9px; flex-wrap: wrap;
   }
   .hc-ai-set-sec-title {
-    font-size: 12px; font-weight: 700; color: var(--ai-fg); letter-spacing: .01em;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 14px; font-weight: 700; color: var(--ai-fg);
+  }
+  .hc-ai-set-rule {
+    padding: 2px 6px; border-radius: 6px; font-size: 11px; font-weight: 600;
+    color: var(--ai-fg2); background: var(--ai-bg); border: 1px solid var(--ai-line);
+  }
+  .hc-ai-settings button:focus-visible, .hc-ai-settings a:focus-visible {
+    outline: 2px solid var(--ai-accent); outline-offset: 1px;
   }
   .hc-ai-clear-link {
     border: none; background: transparent; padding: 2px 6px; border-radius: 6px;
@@ -585,16 +632,16 @@
   .hc-ai-field { margin-bottom: 9px; }
   .hc-ai-field:last-child { margin-bottom: 0; }
   .hc-ai-field-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 4px;
   }
   .hc-ai-field > label, .hc-ai-field-head > label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ai-fg2); margin-bottom: 4px; }
   .hc-ai-field-head > label { margin-bottom: 0; }
-  .hc-ai-field > input {
+  .hc-ai-field > input, .hc-ai-wl-row input {
     width: 100%; box-sizing: border-box; padding: 6.5px 9px; border-radius: 9px;
     border: 1px solid var(--ai-line); background: var(--ai-bg); color: var(--ai-fg);
     font: 12px/1.4 var(--ai-mono); outline: none; transition: border-color .14s, box-shadow .14s;
   }
-  .hc-ai-field > input:focus {
+  .hc-ai-field > input:focus, .hc-ai-wl-row input:focus {
     border-color: var(--ai-accent);
     box-shadow: 0 0 0 2px var(--ai-accent-soft);
   }
@@ -622,7 +669,7 @@
   .hc-ai-oauth-btn:hover { background: var(--ai-accent); color: #fff; }
   .hc-ai-oauth-btn:active { transform: scale(.98); }
   [data-theme="dark"] .hc-ai-oauth-btn { border-color: rgba(96, 165, 250, .45); }
-  .hc-ai-preset-tip { font-size: 11px; color: var(--ai-muted); line-height: 1.45; margin-top: -2px; }
+  .hc-ai-preset-tip { font-size: 12px; color: var(--ai-fg2); line-height: 1.45; margin: -2px 0 9px; }
   .hc-ai-preset-tip[hidden] { display: none !important; }
   .hc-ai-model-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .hc-ai-model-chips[hidden] { display: none !important; }
@@ -633,21 +680,40 @@
   }
   .hc-ai-mchip:hover { border-color: var(--ai-accent); color: var(--ai-accent); }
   .hc-ai-mchip.on { border-color: var(--ai-accent); background: var(--ai-accent-soft); color: var(--ai-accent); font-weight: 600; }
-  .hc-ai-wl-row { display: flex; gap: 6px; align-items: center; }
-  .hc-ai-wl-row input { flex: 1; min-width: 0; }
-  .hc-ai-wl-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-  .hc-ai-wl-tags[hidden] { display: none !important; }
+  .hc-ai-wl-row { display: flex; gap: 6px; align-items: stretch; }
+  .hc-ai-wl-row input { flex: 1; min-width: 0; min-height: 38px; }
+  .hc-ai-wl-row .hc-ai-mini-btn {
+    background: var(--ai-accent-soft); color: var(--ai-accent); border-color: var(--ai-accent);
+  }
+  .hc-ai-wl-hint, .hc-ai-wl-status, .hc-ai-wl-empty {
+    color: var(--ai-fg2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+  }
+  .hc-ai-wl-hint { margin-top: 6px; }
+  .hc-ai-wl-status:not(:empty) { margin-top: 6px; font-weight: 600; }
+  .hc-ai-wl-status.ok { color: #166534; }
+  .hc-ai-wl-status.err { color: #b91c1c; }
+  #hc-ai-panel.dark .hc-ai-wl-status.ok { color: #86efac; }
+  #hc-ai-panel.dark .hc-ai-wl-status.err { color: #fca5a5; }
+  .hc-ai-wl-empty {
+    margin-top: 9px; padding: 8px 10px; border: 1px dashed var(--ai-line); border-radius: 9px;
+  }
+  .hc-ai-wl-tags { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 9px; }
+  .hc-ai-wl-tags[hidden], .hc-ai-wl-tags:empty, .hc-ai-wl-empty[hidden] { display: none !important; }
   .hc-ai-wl-tag {
-    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
-    border-radius: 999px; border: 1px solid var(--ai-line); background: var(--ai-bg);
-    font-family: var(--ai-mono); font-size: 10.5px; color: var(--ai-fg2);
+    display: flex; align-items: center; gap: 8px; padding: 4px 5px 4px 10px;
+    border-radius: 9px; border: 1px solid var(--ai-line); background: var(--ai-bg);
+  }
+  .hc-ai-wl-tag > span {
+    flex: 1; min-width: 0; overflow-wrap: anywhere;
+    font: 12px/1.5 var(--ai-mono); color: var(--ai-fg);
   }
   .hc-ai-wl-del {
-    border: none; background: transparent; color: var(--ai-muted); cursor: pointer;
-    padding: 0 2px; font-size: 12px; line-height: 1;
+    flex-shrink: 0; min-width: 44px; min-height: 34px; padding: 0 8px;
+    border: 0; border-radius: 7px; background: var(--ai-wash); color: var(--ai-fg2);
+    cursor: pointer; font: 600 12px/1.4 var(--ai-sans);
   }
-  .hc-ai-wl-del:hover { color: #ef4444; }
-  .hc-ai-wl-hint { font-size: 10.5px; color: var(--ai-muted); margin-top: 4px; line-height: 1.4; }
+  .hc-ai-wl-del:hover { background: rgba(239, 68, 68, .12); color: #b91c1c; }
+  #hc-ai-panel.dark .hc-ai-wl-del:hover { color: #fca5a5; }
 
   .hc-ai-store-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .hc-ai-tier-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
@@ -668,7 +734,7 @@
     width: 6px; height: 6px; border-radius: 50%; background: var(--ai-accent);
   }
   .hc-ai-store-opt .st-t { font-size: 11.5px; font-weight: 700; display: block; padding-right: 10px; }
-  .hc-ai-store-opt .st-d { font-size: 10px; opacity: .82; display: block; margin-top: 2px; }
+  .hc-ai-store-opt .st-d { font-size: 11.5px; display: block; margin-top: 3px; }
 
   .hc-ai-switch-list {
     display: flex; flex-direction: column; border-radius: 10px;
@@ -682,7 +748,7 @@
   .hc-ai-switch-row:hover { background: var(--ai-wash); }
   .hc-ai-sw-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .hc-ai-sw-t { font-size: 12px; font-weight: 600; color: var(--ai-fg); }
-  .hc-ai-sw-d { font-size: 10.5px; color: var(--ai-muted); }
+  .hc-ai-sw-d { font-size: 11.5px; color: var(--ai-fg2); }
   .hc-ai-sw { display: inline-block; position: relative; width: 38px; height: 22px; flex-shrink: 0; }
   .hc-ai-sw input {
     position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0;
@@ -703,7 +769,7 @@
   .hc-ai-sw input:checked + .hc-ai-sw-track::after { transform: translateX(16px); }
   .hc-ai-sw input:focus-visible + .hc-ai-sw-track { box-shadow: 0 0 0 2px var(--ai-accent-soft); }
 
-  .hc-ai-privacy { padding: 0 2px; font-size: 11px; color: var(--ai-muted); line-height: 1.45; }
+  .hc-ai-privacy { padding: 0 2px; font-size: 12px; color: var(--ai-fg2); line-height: 1.5; }
 
   .hc-ai-set-foot {
     flex-shrink: 0; border-top: 1px solid var(--ai-line);
@@ -712,12 +778,24 @@
     box-shadow: inset 0 1px 0 var(--ai-glass-hi);
     padding: 9px 13px 10px;
   }
-  .hc-ai-status { font-size: 11.5px; color: var(--ai-fg2); margin-bottom: 7px; line-height: 1.4; }
+  .hc-ai-settings input[aria-invalid="true"] { border-color: #dc2626; }
+  .hc-ai-test-btn[aria-disabled="true"] { cursor: wait; opacity: .7; }
+  .hc-ai-status {
+    max-height: 4.2em; overflow-y: auto; overflow-wrap: anywhere; scrollbar-width: thin;
+    font-size: 12px; color: var(--ai-fg2); margin-bottom: 7px; line-height: 1.4;
+  }
+  .hc-ai-storage-notice {
+    padding: 5px 12px; background: var(--ai-accent-soft); color: var(--ai-fg2);
+    font-size: 12px; line-height: 1.5; flex-shrink: 0;
+  }
   .hc-ai-status:empty { display: none; margin-bottom: 0; }
   .hc-ai-status.ok { color: #16a34a; }
   .hc-ai-status.err { color: #ef4444; }
-  .hc-ai-set-ops { display: flex; align-items: center; gap: 8px; }
-  .hc-ai-test-btn { height: 34px; }
+  .hc-ai-set-ops { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 6px; }
+  .hc-ai-set-ops .hc-ai-mini-btn, .hc-ai-set-ops .hc-ai-save {
+    min-height: 36px; padding-inline: 5px; white-space: nowrap;
+  }
+  .hc-ai-set-ops button:disabled { opacity: .55; cursor: not-allowed; }
   .hc-ai-save {
     flex: 1; height: 34px; border: none; background: var(--ai-fg); color: var(--ai-bg);
     border-radius: 10px; padding: 0 14px; font-family: var(--ai-sans); font-size: 12.5px;
@@ -753,7 +831,8 @@
   .hc-ai-welcome strong { color: var(--ai-fg); font-size: 14px; font-weight: 700; display: block; margin-bottom: 3px; }
   .hc-ai-welcome .nokey-tip {
     margin-top: 6px; color: var(--ai-accent); font-size: 12px; font-weight: 600;
-    cursor: pointer; display: inline-block; text-decoration: underline;
+    cursor: pointer; display: inline-block; text-decoration: underline; text-underline-offset: 3px;
+    background: none; border: 0; padding: 5px 0; font-family: inherit; text-align: left;
   }
   .hc-ai-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .hc-ai-chip {
@@ -789,14 +868,23 @@
   }
   .hc-ai-msg-copy svg, .hc-ai-msg-regen svg, .hc-ai-msg-todirect svg { width: 11px; height: 11px; }
   .hc-ai-msg-copy:hover, .hc-ai-msg-regen:hover, .hc-ai-msg-todirect:hover { color: var(--ai-accent); background: var(--ai-accent-soft); }
-  .hc-ai-retry-btn {
-    margin-top: 8px; display: inline-flex; align-items: center; gap: 5px;
+  .hc-ai-wait, .hc-ai-recovery {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  }
+  .hc-ai-wait, .hc-ai-failure { color: var(--ai-fg2); font-size: 12.5px; line-height: 1.6; }
+  .hc-ai-failure strong { display: block; color: var(--ai-fg); margin-bottom: 3px; font-size: 14px; }
+  .hc-ai-recovery { margin-top: 10px; gap: 8px; }
+  .hc-ai-recovery button {
+    min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     padding: 5px 11px; border-radius: 8px; border: 1px solid var(--ai-line);
     background: var(--ai-bg); color: var(--ai-accent); cursor: pointer;
     font-family: var(--ai-sans); font-size: 12px; font-weight: 600;
     transition: border-color .14s, background .14s;
   }
-  .hc-ai-retry-btn:hover { border-color: var(--ai-accent); background: var(--ai-accent-soft); }
+  .hc-ai-recovery button:hover { border-color: var(--ai-accent); background: var(--ai-accent-soft); }
+  .hc-ai-recovery button:focus-visible, .hc-ai-welcome button:focus-visible {
+    outline: 2px solid var(--ai-accent); outline-offset: 2px;
+  }
 
   .hc-ai-bubble {
     padding: 11px 14px; border-radius: 14px;
@@ -1009,9 +1097,21 @@
     transition: background .12s, color .12s;
   }
   .hc-ai-quote-close:hover { background: var(--ai-line); color: var(--ai-fg); }
+  .hc-ai-scope-row {
+    display: flex; align-items: center; gap: 6px; min-height: 27px; margin-bottom: 4px;
+  }
+  .hc-ai-latest {
+    flex-shrink: 0; margin-left: auto; border: 0; border-radius: 8px; padding: 5px 8px;
+    background: var(--ai-accent-soft); color: var(--ai-accent); cursor: pointer;
+    font: 600 12px/1.4 var(--ai-sans);
+  }
+  .hc-ai-latest:focus-visible, .hc-ai-msgs:focus-visible {
+    outline: 2px solid var(--ai-accent); outline-offset: -2px;
+  }
   .hc-ai-upload-hint {
-    display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 0 2px;
-    font-family: var(--ai-sans); font-size: 11px; color: var(--ai-muted); line-height: 1.35;
+    display: flex; align-items: center; gap: 6px; padding: 0 2px;
+    border: 0; background: transparent; text-align: left;
+    font-family: var(--ai-sans); font-size: 11px; color: var(--ai-fg2); line-height: 1.35;
     cursor: pointer; user-select: none; transition: color .14s;
   }
   .hc-ai-upload-hint:hover { color: var(--ai-accent); }
@@ -1080,12 +1180,37 @@
     #hc-ai-btn { right: 14px; bottom: 16px; }
     #hc-ai-panel, #hc-ai-panel.wide {
       left: 12px !important; top: auto !important;
-      right: 12px !important; bottom: 72px !important;
+      right: 12px !important; bottom: var(--hc-ai-vv-bottom, 72px) !important;
       width: calc(100vw - 24px); height: min(78vh, 580px);
+      max-height: var(--hc-ai-vv-max, calc(100vh - 84px));
+      max-height: var(--hc-ai-vv-max, calc(100dvh - 84px));
+      transition: none;
     }
-    .hc-ai-quick { grid-template-columns: 1fr; }
-    .hc-ai-presets { grid-template-columns: repeat(2, 1fr); }
+    .hc-ai-input {
+      min-width: 0; font-size: 16px;
+      max-height: clamp(32px, calc(var(--hc-ai-vv-max, 384px) - 172px), 112px);
+    }
+    .hc-ai-head, .hc-ai-hist-head { gap: 5px; padding: 8px; flex-wrap: wrap; }
+    .hc-ai-hist-search input, .hc-ai-hist-rename { font-size: 16px; }
+    .hc-ai-hist-head { flex-wrap: nowrap; }
+    .hc-ai-hist-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hc-ai-hist-head > :not(.hc-ai-hist-title) { flex-shrink: 0; }
+    .hc-ai-brand-name { white-space: nowrap; }
+    .hc-ai-set-head, .hc-ai-set-foot { padding: 5px 9px; }
+    .hc-ai-set-scroll { padding: 9px; gap: 8px; }
+    .hc-ai-set-card { padding: 9px; }
+    .hc-ai-status { max-height: 2.8em; margin-bottom: 4px; }
+    .hc-ai-field > input, .hc-ai-wl-row input { font-size: 16px; }
+    .hc-ai-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hc-ai-preset, .hc-ai-mchip { min-height: 32px; padding: 4px; font-size: 12px; }
+    .hc-ai-preset:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .hc-ai-field > label, .hc-ai-field-head > label { font-size: 12px; }
     #hcAiWideBtn, #hcAiDockBtn, .hc-ai-rz, .hc-ai-dragbar { display: none !important; }
+  }
+  @media (max-width: 380px) {
+    .hc-ai-brand { display: none; }
+    .hc-ai-mode { margin-left: 0; }
+    .hc-ai-actions { margin-left: auto; }
   }
   @media (prefers-reduced-motion: reduce) {
     html.hc-ai-page-leaving body,
@@ -1451,6 +1576,8 @@
     btn.type = "button";
     btn.title = "CTF 助教 (Ctrl+/)";
     btn.setAttribute("aria-label", "打开 CTF 助教");
+    btn.setAttribute("aria-controls", "hc-ai-panel");
+    btn.setAttribute("aria-expanded", "false");
     btn.innerHTML = ICONS.spark + '<span class="fab-dot" id="hcAiFabDot"></span>';
     document.body.appendChild(btn);
 
@@ -1470,7 +1597,7 @@
           '<span class="hc-ai-dot" id="hcAiDot"></span>' +
           '<span class="hc-ai-brand-name">CTF 助教</span>' +
         '</div>' +
-        '<div class="hc-ai-mode" role="tablist" aria-label="教学模式">' +
+        '<div class="hc-ai-mode" role="group" aria-label="教学模式">' +
           '<span class="hc-ai-mode-pill" id="hcAiModePill" aria-hidden="true"></span>' +
           '<button type="button" data-mode="direct">直答</button>' +
           '<button type="button" data-mode="interactive">互动教学</button>' +
@@ -1485,15 +1612,19 @@
           '<button type="button" class="hc-ai-ico-btn" id="hcAiClose" title="收起" aria-label="收起">' + ICONS.close + '</button>' +
         '</div>' +
       '</div>' +
+      '<div class="hc-ai-storage-notice" id="hcAiStorageNotice" role="status" hidden></div>' +
       '<div class="hc-ai-body">' +
-        '<div class="hc-ai-msgs" id="hcAiMsgs"></div>' +
+        '<div class="hc-ai-msgs" id="hcAiMsgs" role="region" tabindex="0" aria-label="会话消息"></div>' +
         '<div class="hc-ai-foot">' +
           '<div class="hc-ai-quote" id="hcAiQuote" hidden>' +
             '<span class="hc-ai-quote-badge" id="hcAiQuoteBadge">引用片段</span>' +
             '<span class="hc-ai-quote-text" id="hcAiQuoteText"></span>' +
             '<button type="button" class="hc-ai-quote-close" id="hcAiQuoteClose" title="移除引用" aria-label="移除引用">×</button>' +
           '</div>' +
-          '<div class="hc-ai-upload-hint" id="hcAiUploadHint" title="点击前往设置调整发送范围"></div>' +
+          '<div class="hc-ai-scope-row">' +
+            '<button type="button" class="hc-ai-upload-hint" id="hcAiUploadHint" title="点击前往设置调整发送范围"></button>' +
+            '<button type="button" class="hc-ai-latest" id="hcAiLatest" aria-controls="hcAiMsgs" hidden>↓ 回到最新</button>' +
+          '</div>' +
           '<div class="hc-ai-composer">' +
             '<textarea class="hc-ai-input" id="hcAiInput" rows="1" placeholder="输入 CTF 问题、粘贴报错或选中正文提问…"></textarea>' +
             '<button type="button" class="hc-ai-send" id="hcAiSend" title="发送" aria-label="发送">' + ICONS.send + '</button>' +
@@ -1506,39 +1637,47 @@
             '<span class="hc-ai-conn-badge nokey" id="hcAiConnBadge"><span class="hc-ai-conn-dot"></span><span id="hcAiConnText">未配置密钥</span></span>' +
           '</div>' +
           '<div class="hc-ai-set-scroll">' +
-            '<div class="hc-ai-set-card">' +
+            '<div class="hc-ai-set-card" role="group" aria-labelledby="hcAiConnectionTitle">' +
               '<div class="hc-ai-set-sec">' +
-                '<span class="hc-ai-set-sec-title">模型连接</span>' +
+                '<span class="hc-ai-set-sec-title" id="hcAiConnectionTitle">模型连接<span class="hc-ai-set-rule">需保存</span></span>' +
                 '<button type="button" class="hc-ai-clear-link" id="hcAiClearKey" hidden>清除密钥与对话</button>' +
               '</div>' +
-              '<div class="hc-ai-presets" id="hcAiPresets"></div>' +
+              '<div class="hc-ai-presets" id="hcAiPresets" role="group" aria-label="模型服务"></div>' +
               '<div class="hc-ai-preset-tip" id="hcAiPresetTip" hidden></div>' +
               '<div class="hc-ai-field">' +
                 '<div class="hc-ai-field-head">' +
-                  '<label for="hcAiKey">API Key（本地 Ollama 可留空）</label>' +
+                  '<label for="hcAiKey">API Key（Ollama 免填）</label>' +
                   '<a class="hc-ai-getkey" id="hcAiGetKey" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">获取 API ↗</a>' +
                 '</div>' +
                 '<input id="hcAiKey" type="password" autocomplete="new-password" placeholder="sk-...">' +
                 '<button type="button" class="hc-ai-oauth-btn" id="hcAiOrOauthBtn" hidden>一键登录 OpenRouter（自动获取免费 Key）</button>' +
               '</div>' +
-              '<div class="hc-ai-field"><label for="hcAiBase">Base URL（HTTPS / 本机回环）</label><input id="hcAiBase" placeholder="https://api.deepseek.com/v1"></div>' +
-              '<div class="hc-ai-field"><label for="hcAiWhitelistInput">自定义中转站域名白名单</label>' +
-                '<div class="hc-ai-wl-row"><input id="hcAiWhitelistInput" placeholder="如 api.example.com（添加后兼容中转站）"><button type="button" class="hc-ai-mini-btn" id="hcAiWhitelistAdd">添加</button></div>' +
-                '<div class="hc-ai-wl-tags" id="hcAiWhitelistTags" hidden></div>' +
-                '<div class="hc-ai-wl-hint">仅放行官方预设域名及此处手动添加的 HTTPS 域名，防止密钥被意外发送到未知地址。</div>' +
-              '</div>' +
-              '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" placeholder="deepseek-chat"><div class="hc-ai-model-chips" id="hcAiModelChips" hidden></div></div>' +
+              '<div class="hc-ai-field"><label for="hcAiBase">Base URL（HTTPS / 本机回环）</label><input id="hcAiBase" required placeholder="https://api.deepseek.com/v1"></div>' +
+              '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" required placeholder="deepseek-chat"><div class="hc-ai-model-chips" id="hcAiModelChips" hidden></div></div>' +
               '<div class="hc-ai-field"><label>密钥存储方式</label>' +
-                '<div class="hc-ai-store-mode" id="hcAiStoreMode">' +
+                '<div class="hc-ai-store-mode" id="hcAiStoreMode" role="group" aria-label="密钥存储方式">' +
                   '<button type="button" class="hc-ai-store-opt" data-store="memory"><span class="st-t">仅存内存</span><span class="st-d">刷新即毁（最安全）</span></button>' +
                   '<button type="button" class="hc-ai-store-opt" data-store="session"><span class="st-t">仅本次会话</span><span class="st-d">跨页保留 · 关页销毁</span></button>' +
                 '</div>' +
               '</div>' +
             '</div>' +
-            '<div class="hc-ai-set-card">' +
-              '<div class="hc-ai-set-sec"><span class="hc-ai-set-sec-title">省流与上下文</span></div>' +
+            '<div class="hc-ai-set-card" role="group" aria-labelledby="hcAiHostsTitle">' +
+              '<div class="hc-ai-set-sec"><span class="hc-ai-set-sec-title" id="hcAiHostsTitle">自定义中转站域名白名单<span class="hc-ai-set-rule">即时生效</span></span></div>' +
+              '<div class="hc-ai-field"><label for="hcAiWhitelistInput">域名或 HTTPS 地址</label>' +
+                '<div class="hc-ai-wl-row">' +
+                  '<input id="hcAiWhitelistInput" placeholder="api.example.com" inputmode="url" enterkeyhint="done" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="hcAiWhitelistHint hcAiWhitelistStatus">' +
+                  '<button type="button" class="hc-ai-mini-btn" id="hcAiWhitelistAdd">添加</button>' +
+                '</div>' +
+                '<div class="hc-ai-wl-status" id="hcAiWhitelistStatus" role="status" aria-atomic="true"></div>' +
+                '<div class="hc-ai-wl-hint" id="hcAiWhitelistHint">只添加可信服务。按回车添加。仅匹配该域名，不含子域名，不区分端口或路径。</div>' +
+                '<div class="hc-ai-wl-empty" id="hcAiWhitelistEmpty">还没有自定义域名。官方预设无需添加。</div>' +
+                '<div class="hc-ai-wl-tags" id="hcAiWhitelistTags" role="list" aria-label="已添加的域名"></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hc-ai-set-card" role="group" aria-labelledby="hcAiContextTitle">' +
+              '<div class="hc-ai-set-sec"><span class="hc-ai-set-sec-title" id="hcAiContextTitle">省流与上下文<span class="hc-ai-set-rule">自动保存</span></span></div>' +
               '<div class="hc-ai-field"><label>Token 策略</label>' +
-                '<div class="hc-ai-tier-mode" id="hcAiTierMode">' +
+                '<div class="hc-ai-tier-mode" id="hcAiTierMode" role="group" aria-label="Token 策略">' +
                   '<button type="button" class="hc-ai-store-opt" data-tier="auto"><span class="st-t">自动</span><span class="st-d">按问题智能伸缩</span></button>' +
                   '<button type="button" class="hc-ai-store-opt" data-tier="eco"><span class="st-t">省流</span><span class="st-d">精简输入与回复</span></button>' +
                   '<button type="button" class="hc-ai-store-opt" data-tier="balanced"><span class="st-t">均衡</span><span class="st-d">固定适中预算</span></button>' +
@@ -1546,7 +1685,7 @@
                 '</div>' +
               '</div>' +
               '<div class="hc-ai-field"><label>知识上下文</label>' +
-                '<div class="hc-ai-switch-list">' +
+                '<div class="hc-ai-switch-list" role="group" aria-label="知识上下文">' +
                   '<label class="hc-ai-switch-row" for="hcAiPageCtx">' +
                     '<span class="hc-ai-sw-txt"><span class="hc-ai-sw-t">携带当前页</span><span class="hc-ai-sw-d">感知正在阅读的教程段落</span></span>' +
                     '<span class="hc-ai-sw"><input type="checkbox" id="hcAiPageCtx"><span class="hc-ai-sw-track"></span></span>' +
@@ -1565,8 +1704,9 @@
             '<div class="hc-ai-privacy">仅允许官方预设或已加入白名单的 HTTPS 域名；对话历史保存在本机 localStorage，API Key 绝不写入 localStorage。</div>' +
           '</div>' +
           '<div class="hc-ai-set-foot">' +
-            '<div class="hc-ai-status" id="hcAiStatus"></div>' +
+            '<div class="hc-ai-status" id="hcAiStatus" role="status" aria-atomic="true" tabindex="0"></div>' +
             '<div class="hc-ai-set-ops">' +
+              '<button type="button" class="hc-ai-mini-btn" id="hcAiUndo" disabled>撤销修改</button>' +
               '<button type="button" class="hc-ai-mini-btn hc-ai-test-btn" id="hcAiTest">测试连接</button>' +
               '<button type="button" class="hc-ai-save" id="hcAiSave">保存设置</button>' +
             '</div>' +
@@ -1615,8 +1755,12 @@
       '<div class="hc-ai-hist-head">' +
         '<button type="button" class="hc-ai-back" id="hcAiHistBack">' + ICONS.back + '<span>返回</span></button>' +
         '<span class="hc-ai-hist-title" id="hcAiHistTitle">历史会话</span>' +
-        '<span class="hc-ai-hist-count" id="hcAiHistCount">0/20</span>' +
+        '<span class="hc-ai-hist-count" id="hcAiHistCount" role="status"></span>' +
         '<button type="button" class="hc-ai-hist-new" id="hcAiHistNew">' + ICONS.plus + '<span>新会话</span></button>' +
+      '</div>' +
+      '<div class="hc-ai-hist-search">' +
+        '<input id="hcAiHistSearch" role="searchbox" aria-label="搜索当前模式的会话标题和消息" aria-controls="hcAiHistList" placeholder="搜索标题或消息" autocomplete="off" spellcheck="false" enterkeyhint="go">' +
+        '<button type="button" class="hc-ai-hist-clear" id="hcAiHistClear" aria-label="清除搜索" hidden>清除</button>' +
       '</div>' +
       '<div class="hc-ai-hist-list" id="hcAiHistList"></div>';
     panel.querySelector(".hc-ai-body").appendChild(histDrawerEl);
@@ -1624,6 +1768,8 @@
     var histTitleEl = histDrawerEl.querySelector("#hcAiHistTitle");
     var histCountEl = histDrawerEl.querySelector("#hcAiHistCount");
     var histListEl = histDrawerEl.querySelector("#hcAiHistList");
+    var histSearchEl = histDrawerEl.querySelector("#hcAiHistSearch");
+    var histClearEl = histDrawerEl.querySelector("#hcAiHistClear");
     var setBtnEl = panel.querySelector("#hcAiSetBtn");
     var noteBtnEl = panel.querySelector("#hcAiNoteBtn");
     var wideBtnEl = panel.querySelector("#hcAiWideBtn");
@@ -1646,7 +1792,10 @@
     var connBadgeEl = panel.querySelector("#hcAiConnBadge");
     var connTextEl = panel.querySelector("#hcAiConnText");
     var statusEl = panel.querySelector("#hcAiStatus");
+    storageNotice = panel.querySelector("#hcAiStorageNotice");
+    syncStorageNotice();
     var msgsEl = panel.querySelector("#hcAiMsgs");
+    var latestEl = panel.querySelector("#hcAiLatest");
     var quoteEl = panel.querySelector("#hcAiQuote");
     var quoteBadgeEl = panel.querySelector("#hcAiQuoteBadge");
     var quoteTextEl = panel.querySelector("#hcAiQuoteText");
@@ -1876,14 +2025,14 @@
         (sessionStores.interactive.list && sessionStores.interactive.list.length > 0);
       dotEl.classList.toggle("nokey", !ready);
       fabDotEl.classList.toggle("nokey", !ready);
-      if (connBadgeEl) connBadgeEl.classList.toggle("nokey", !ready);
-      if (connTextEl) connTextEl.textContent = ready ? (isPresetNeedKey(cfg) ? "已就绪" : "免密钥就绪") : "未配置密钥";
+      syncConnectionBadge();
       if (clearKeyEl) clearKeyEl.hidden = !runtimeApiKey && !hasAnyHist;
       pageCtxEl.checked = !!cfg.usePageCtx;
       siteRagEl.checked = !!cfg.useSiteRag;
       skillEl.checked = cfg.useSkill !== false;
       panel.querySelectorAll(".hc-ai-mode button").forEach(function (b) {
         b.classList.toggle("on", b.dataset.mode === cfg.mode);
+        b.setAttribute("aria-pressed", String(b.dataset.mode === cfg.mode));
       });
       syncModePill();
       syncUploadHint();
@@ -1893,8 +2042,92 @@
       syncNoteBtn();
     }
 
+    // 连接草稿与自动保存的上下文开关分开，切换开关不会顺带写入未确认的预设。
+    var draftPreset = cfg.preset;
+    var draftStorage = cfg.storageMode;
+    var testBtn = panel.querySelector("#hcAiTest");
+    var connectionTest = null;
+    var connectionResult = "";
+    var undoBtn = panel.querySelector("#hcAiUndo");
+
+    function hasConnectionDraft() {
+      return draftPreset !== cfg.preset || draftStorage !== cfg.storageMode ||
+        modelEl.value.trim() !== cfg.model || baseEl.value.trim() !== cfg.baseUrl || !!keyEl.value.trim();
+    }
+
+    function syncConnectionBadge() {
+      var dirty = settingsOpen && hasConnectionDraft();
+      var missing = isPresetNeedKey(cfg) && !runtimeApiKey;
+      var label = missing ? "未配置密钥" : (isPresetNeedKey(cfg) ? "已配置" : "免密钥");
+      if (connectionTest) label = "测试中…";
+      else if (connectionResult === "tested") label = dirty ? "已测试·待保存" : "测试通过";
+      else if (connectionResult === "saveFailed") label = "保存失败";
+      else if (dirty) label = "未保存";
+      else if (connectionResult === "saved" && !missing) label = "已保存";
+      else if (connectionResult === "testFailed") label = "测试失败";
+      undoBtn.disabled = !dirty;
+      connBadgeEl.classList.toggle("nokey", dirty || missing || connectionResult.endsWith("Failed"));
+      connTextEl.textContent = label;
+    }
+
+    undoBtn.onclick = function () {
+      if (!hasConnectionDraft()) return;
+      baseEl.value = cfg.baseUrl || "";
+      modelEl.value = cfg.model || "";
+      syncKeyInputPlaceholder();
+      renderPresets(true);
+      syncStoreModeUI();
+      statusEl.textContent = "已撤销连接修改，自动保存的选项不变。";
+      panel.querySelector("#hcAiSave").focus();
+    };
+
+    function resetConnectionFeedback() {
+      if (connectionTest) {
+        connectionTest.abort();
+        connectionTest = null;
+      }
+      connectionResult = "";
+      syncConnectionBadge();
+      testBtn.removeAttribute("aria-disabled");
+      testBtn.textContent = "测试连接";
+      [baseEl, modelEl, keyEl].forEach(function (el) {
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+      });
+      statusEl.textContent = "";
+      statusEl.className = "hc-ai-status";
+    }
+
+    function connectionChanged() {
+      resetConnectionFeedback();
+      if (hasConnectionDraft()) {
+        statusEl.textContent = "连接有修改，点击「保存设置」后生效。";
+      }
+    }
+
+    function connectionError(el, text) {
+      statusEl.textContent = text;
+      statusEl.className = "hc-ai-status err";
+      el.setAttribute("aria-invalid", "true");
+      el.setAttribute("aria-describedby", "hcAiStatus");
+      el.focus();
+      return null;
+    }
+
+    function checkConnectionFields() {
+      resetConnectionFeedback();
+      var endpoint = validateEndpoint(baseEl.value, draftPreset, cfg.customHosts);
+      if (!endpoint.ok) return connectionError(baseEl, endpoint.msg);
+      if (!modelEl.value.trim()) return connectionError(modelEl, "请填写模型名称，或选择推荐模型。");
+      return endpoint;
+    }
+
+    [baseEl, modelEl, keyEl].forEach(function (el) {
+      el.addEventListener("input", connectionChanged);
+    });
+
     function updateGetKeyLink() {
-      var p = PRESETS.find(function (item) { return item.id === cfg.preset; });
+      var p = PRESETS.find(function (item) { return item.id === draftPreset; });
       if (p && p.keyUrl) {
         getKeyEl.href = p.keyUrl;
         getKeyEl.textContent = p.keyLabel || "获取 API ↗";
@@ -1909,7 +2142,7 @@
 
     function renderModelChips() {
       if (!modelChipsEl) return;
-      var activePreset = PRESETS.find(function (item) { return item.id === cfg.preset; });
+      var activePreset = PRESETS.find(function (item) { return item.id === draftPreset; });
       var list = (activePreset && Array.isArray(activePreset.quickModels)) ? activePreset.quickModels : [];
       if (!list.length) {
         modelChipsEl.innerHTML = "";
@@ -1924,6 +2157,7 @@
       modelChipsEl.querySelectorAll(".hc-ai-mchip").forEach(function (chip) {
         chip.onclick = function () {
           if (modelEl) modelEl.value = chip.dataset.model || "";
+          connectionChanged();
           renderModelChips();
         };
       });
@@ -1931,56 +2165,86 @@
 
     if (modelEl) modelEl.addEventListener("input", renderModelChips);
 
-    function renderWhitelistTags() {
-      if (!wlTagsEl) return;
-      var list = cfgMod.sanitizeCustomHosts(cfg.customHosts);
-      cfg.customHosts = list;
-      if (!list.length) {
-        wlTagsEl.innerHTML = "";
-        wlTagsEl.hidden = true;
+    var wlStatusEl = panel.querySelector("#hcAiWhitelistStatus");
+    var wlEmptyEl = panel.querySelector("#hcAiWhitelistEmpty");
+
+    function whitelistFeedback(text, kind, invalid) {
+      wlStatusEl.textContent = text;
+      wlStatusEl.className = "hc-ai-wl-status" + (kind ? " " + kind : "");
+      if (invalid) wlInputEl.setAttribute("aria-invalid", "true");
+      else wlInputEl.removeAttribute("aria-invalid");
+    }
+
+    // 只提交已保存的连接设置和候选名单，写入失败不改变当前权限或清空待添加的文本。
+    function commitWhitelist(next, host, adding) {
+      if (!saveCfg(next)) {
+        whitelistFeedback("浏览器保存失败，名单未变。请检查存储权限后重试。", "err");
         return;
       }
-      wlTagsEl.hidden = false;
+      cfg.customHosts = next.customHosts;
+      if (adding) wlInputEl.value = "";
+      var affectsDraft = extractHost(baseEl.value) === host;
+      if (affectsDraft) connectionChanged();
+      renderWhitelistTags();
+      whitelistFeedback((adding ? "已添加并保存：" : "已移除并保存：") + host +
+        (!adding && (affectsDraft || extractHost(cfg.baseUrl) === host) ? "。使用该域名的连接需重新配置。" : ""), "ok");
+      wlInputEl.focus();
+    }
+
+    function renderWhitelistTags() {
+      whitelistFeedback("");
+      var list = cfgMod.sanitizeCustomHosts(cfg.customHosts);
+      wlEmptyEl.hidden = Boolean(list.length);
+      wlTagsEl.hidden = !list.length;
       wlTagsEl.innerHTML = list.map(function (host) {
-        return '<span class="hc-ai-wl-tag"><span>' + esc(host) + '</span>' +
-          '<button type="button" class="hc-ai-wl-del" data-wl-host="' + esc(host) + '" title="移除白名单" aria-label="移除 ' + esc(host) + '">×</button></span>';
+        return '<div class="hc-ai-wl-tag" role="listitem"><span>' + esc(host) + '</span>' +
+          '<button type="button" class="hc-ai-wl-del" data-wl-host="' + esc(host) + '" aria-label="移除 ' + esc(host) + '">移除</button></div>';
       }).join("");
       wlTagsEl.querySelectorAll(".hc-ai-wl-del").forEach(function (delBtn) {
         delBtn.onclick = function () {
-          cfgMod.removeCustomHost(cfg, delBtn.dataset.wlHost || "");
-          saveCfg(cfg);
-          renderWhitelistTags();
-          statusEl.textContent = "已从白名单移除该域名";
-          statusEl.className = "hc-ai-status";
+          var host = delBtn.dataset.wlHost;
+          if (!host || cfg.customHosts.indexOf(host) < 0) return;
+          var next = Object.assign({}, cfg);
+          cfgMod.removeCustomHost(next, host);
+          commitWhitelist(next, host, false);
         };
       });
     }
 
-    if (wlAddEl && wlInputEl) {
-      function submitWhitelistAdd() {
-        var res = cfgMod.addCustomHost(cfg, wlInputEl.value);
-        if (!res.ok) {
-          statusEl.textContent = res.msg;
-          statusEl.className = "hc-ai-status err";
-          return;
-        }
-        saveCfg(cfg);
-        wlInputEl.value = "";
-        renderWhitelistTags();
-        statusEl.textContent = res.msg || ("已将「" + res.host + "」加入域名白名单");
-        statusEl.className = "hc-ai-status ok";
+    function submitWhitelistAdd() {
+      var next = Object.assign({}, cfg);
+      var res = cfgMod.addCustomHost(next, wlInputEl.value);
+      if (!res.ok) {
+        whitelistFeedback(res.msg, "err", true);
+        wlInputEl.focus();
+        return;
       }
-      wlAddEl.onclick = submitWhitelistAdd;
-      wlInputEl.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") { e.preventDefault(); submitWhitelistAdd(); }
-      });
+      if (res.alreadyOfficial || res.alreadyAdded) {
+        whitelistFeedback(res.msg + "，无需重复添加。");
+        wlInputEl.focus();
+        return;
+      }
+      commitWhitelist(next, res.host, true);
     }
 
-    function renderPresets() {
+    wlAddEl.onclick = submitWhitelistAdd;
+    wlInputEl.addEventListener("input", function () { whitelistFeedback(""); });
+    wlInputEl.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return;
+      e.preventDefault();
+      submitWhitelistAdd();
+    });
+
+    function renderPresets(reset) {
+      if (reset) {
+        draftPreset = cfg.preset;
+        draftStorage = cfg.storageMode;
+        resetConnectionFeedback();
+      }
       presetsEl.innerHTML = PRESETS.map(function (p) {
-        return '<button type="button" class="hc-ai-preset' + (cfg.preset === p.id ? " on" : "") + '" data-preset="' + p.id + '">' + esc(p.name) + "</button>";
+        return '<button type="button" class="hc-ai-preset' + (draftPreset === p.id ? " on" : "") + '" data-preset="' + p.id + '">' + esc(p.name) + "</button>";
       }).join("");
-      var activePreset = PRESETS.find(function (item) { return item.id === cfg.preset; });
+      var activePreset = PRESETS.find(function (item) { return item.id === draftPreset; });
       if (baseEl) {
         var editable = Boolean(activePreset && (activePreset.id === "ollama" || activePreset.allowCustomBase));
         baseEl.readOnly = !editable;
@@ -2001,19 +2265,18 @@
         b.onclick = function () {
           var p = PRESETS.find(function (item) { return item.id === b.dataset.preset; });
           if (!p) return;
-          cfg.preset = p.id;
+          draftPreset = p.id;
           if (p.baseUrl) baseEl.value = p.baseUrl;
           if (p.model) modelEl.value = p.model;
           renderPresets();
           syncKeyInputPlaceholder();
-          statusEl.textContent = "";
-          statusEl.className = "hc-ai-status";
+          connectionChanged();
         };
       });
     }
 
     function syncStoreModeUI() {
-      var mode = cfg.storageMode === "session" ? "session" : "memory";
+      var mode = draftStorage === "session" ? "session" : "memory";
       storeModeEl.querySelectorAll(".hc-ai-store-opt").forEach(function (b) {
         b.classList.toggle("on", b.dataset.store === mode);
       });
@@ -2021,10 +2284,9 @@
 
     storeModeEl.querySelectorAll(".hc-ai-store-opt").forEach(function (b) {
       b.onclick = function () {
-        cfg.storageMode = b.dataset.store === "session" ? "session" : "memory";
+        draftStorage = b.dataset.store === "session" ? "session" : "memory";
         syncStoreModeUI();
-        statusEl.textContent = "";
-        statusEl.className = "hc-ai-status";
+        connectionChanged();
       };
     });
 
@@ -2049,7 +2311,7 @@
       var curHost = extractHost(baseEl ? baseEl.value : cfg.baseUrl);
       var hasBoundKey = Boolean(runtimeApiKey && curHost && runtimeApiKeyHost === curHost);
       keyEl.placeholder = hasBoundKey
-        ? "已保存密钥（不可查看），留空保持不变，输入新值可覆盖"
+        ? "当前已配置密钥，留空保持不变，输入新值可覆盖"
         : "sk-...";
     }
 
@@ -2068,7 +2330,7 @@
       var sess = sessions[m];
       if (!sess.ctrl) return;
       var partial = sess.pendingMsg;
-      if (partial) {
+      if (partial && !sess.regenerating) {
         var sp = splitThinkTags(partial.content || "", partial.reasoning || "");
         if (stopped || sp.content.trim() || sp.reasoning) {
           sess.history.push({
@@ -2081,14 +2343,32 @@
         }
       }
       sess.pendingMsg = null;
+      sess.regenerating = false;
       var c = sess.ctrl;
       sess.ctrl = null;
       try { c.abort(); } catch (e) {}
       if (sess.history.length) persistSession(m);
       if (stopped && curMode() === m) {
         setBusy(false);
-        renderHistory();
+        renderAfterStream(sess);
       }
+    }
+
+    // 停止、完成或中断都会重建消息区，重建前先记下正在阅读的位置。
+    function renderAfterStream(sess) {
+      var preserve = !isNearBottom(msgsEl);
+      sess.scrollTop = preserve ? msgsEl.scrollTop : null;
+      renderHistory(preserve);
+    }
+
+    // 抽屉覆盖对话区时，Tab 不应落在被遮住的输入框或消息控件上。
+    function syncDrawerFocus() {
+      msgsEl.inert = settingsOpen || histDrawerOpen;
+      inputEl.closest(".hc-ai-foot").inert = msgsEl.inert;
+      settingsEl.inert = !settingsOpen;
+      histDrawerEl.inert = !histDrawerOpen;
+      setBtnEl.setAttribute("aria-expanded", String(settingsOpen));
+      histBtnEl.setAttribute("aria-expanded", String(histDrawerOpen));
     }
 
     function openHistoryDrawer(flag, immediate) {
@@ -2096,13 +2376,16 @@
       if (histCloseTimer) { clearTimeout(histCloseTimer); histCloseTimer = 0; }
       histDrawerOpen = next;
       if (histBtnEl) histBtnEl.classList.toggle("on", histDrawerOpen);
+      syncDrawerFocus();
       if (histDrawerOpen) {
         if (settingsOpen) openSettings(false, true);
         histDrawerEl.classList.remove("closing");
         histDrawerEl.hidden = false;
-        renderHistoryDrawer();
+        renderHistoryDrawer(true);
+        histDrawerEl.querySelector("#hcAiHistBack").focus();
       } else {
         if (histDrawerEl.hidden) return;
+        if (!immediate) histBtnEl.focus();
         if (immediate || prefersReducedMotion()) {
           histDrawerEl.classList.remove("closing");
           histDrawerEl.hidden = true;
@@ -2175,19 +2458,63 @@
       }
     }
 
-    function renderHistoryDrawer() {
+    // 只查当前模式下已加载的标题和对话正文，不索引推理、引用等附加字段。
+    function filterHistory(list, value) {
+      var query = value.trim().toLowerCase();
+      if (!query) return list;
+      return list.filter(function (item) {
+        return item.title.toLowerCase().includes(query) || item.messages.some(function (msg) {
+          return msg.content.toLowerCase().includes(query);
+        });
+      });
+    }
+
+    histSearchEl.oninput = function () {
+      histListEl.scrollTop = 0;
+      renderHistoryDrawer();
+    };
+    histClearEl.onclick = function () {
+      histSearchEl.value = "";
+      histSearchEl.oninput();
+      histSearchEl.focus({ preventScroll: true });
+    };
+    histSearchEl.onkeydown = function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape" && histSearchEl.value) {
+        e.preventDefault();
+        histClearEl.click();
+      } else if (e.key === "ArrowDown" || e.key === "Enter") {
+        var first = histListEl.querySelector(".hc-ai-hist-name");
+        if (!first) return;
+        e.preventDefault();
+        if (e.key === "Enter") first.click();
+        else first.focus();
+      }
+    };
+
+    function renderHistoryDrawer(resetSearch) {
+      if (resetSearch) {
+        histSearchEl.value = "";
+        histListEl.scrollTop = 0;
+      }
       var m = curMode();
       var store = sessionStores[m];
       var list = (store && store.list) || [];
       var activeId = sessions[m].sessionId;
       histTitleEl.textContent = (m === "interactive" ? "互动教学" : "直答") + " · 历史会话";
-      histCountEl.textContent = list.length + "/" + MAX_SAVED_SESSIONS;
+      var matches = filterHistory(list, histSearchEl.value);
+      histSearchEl.parentElement.hidden = !list.length;
+      histClearEl.hidden = !histSearchEl.value;
+      histCountEl.textContent = list.length && histSearchEl.value.trim()
+        ? matches.length + " 条结果" : list.length + "/" + MAX_SAVED_SESSIONS;
       histListEl.innerHTML = "";
-      if (!list.length) {
-        histListEl.innerHTML = '<div class="hc-ai-hist-empty">暂无保存的历史会话。<br>发送消息后会自动保存，点击右上角「+」可随时开启新会话。</div>';
+      if (!matches.length) {
+        histListEl.innerHTML = list.length
+          ? '<div class="hc-ai-hist-empty">没有匹配的会话。换个关键词，或清除搜索查看全部。</div>'
+          : '<div class="hc-ai-hist-empty">此模式下还没有会话。<br>发送第一条消息后，会话会显示在这里。</div>';
         return;
       }
-      list.forEach(function (item) {
+      matches.forEach(function (item) {
         var rounds = (item.messages || []).filter(function (msg) { return msg && msg.role === "user"; }).length;
         var isCur = activeId && item.id === activeId;
         var row = document.createElement("div");
@@ -2196,7 +2523,7 @@
         row.innerHTML =
           '<div class="hc-ai-hist-main">' +
             '<div class="hc-ai-hist-row">' +
-              '<span class="hc-ai-hist-name">' + esc(item.title || "新对话") + '</span>' +
+              '<button type="button" class="hc-ai-hist-name"' + (isCur ? ' aria-current="true"' : '') + '>' + esc(item.title || "新对话") + '</button>' +
               (isCur ? '<span class="hc-ai-hist-badge">当前</span>' : '') +
             '</div>' +
             '<div class="hc-ai-hist-meta">' + rounds + ' 轮对话 · ' + esc(formatSessionTime(item.updatedAt)) + '</div>' +
@@ -2216,6 +2543,7 @@
           var inp = document.createElement("input");
           inp.type = "text";
           inp.className = "hc-ai-hist-rename";
+          inp.setAttribute("aria-label", "重命名会话");
           inp.maxLength = 36;
           inp.value = item.title || "";
           nameEl.replaceWith(inp);
@@ -2231,6 +2559,7 @@
             renderHistoryDrawer();
           }
           inp.onkeydown = function (ev) {
+            if (ev.isComposing || ev.keyCode === 229) return;
             if (ev.key === "Enter") { ev.preventDefault(); commit(true); }
             else if (ev.key === "Escape") { ev.preventDefault(); commit(false); }
           };
@@ -2267,6 +2596,7 @@
       if (settingsCloseTimer) { clearTimeout(settingsCloseTimer); settingsCloseTimer = 0; }
       settingsOpen = next;
       setBtnEl.classList.toggle("on", settingsOpen);
+      syncDrawerFocus();
       if (settingsOpen) {
         if (histDrawerOpen) openHistoryDrawer(false, true);
         settingsEl.classList.remove("closing");
@@ -2274,12 +2604,14 @@
         baseEl.value = cfg.baseUrl || "";
         syncKeyInputPlaceholder();
         modelEl.value = cfg.model || "";
-        renderPresets();
+        renderPresets(true);
         renderWhitelistTags();
         syncStoreModeUI();
         syncTierModeUI();
+        settingsEl.querySelector("#hcAiBack").focus();
       } else {
         if (settingsEl.hidden) return;
+        if (!immediate) setBtnEl.focus();
         if (immediate || prefersReducedMotion()) {
           settingsEl.classList.remove("closing");
           settingsEl.hidden = true;
@@ -2312,22 +2644,29 @@
             ? '<button type="button" class="hc-ai-msg-todirect" title="将本条内容送到直答窗口追问或详解">' + ICONS.forward + "<span>转直答</span></button>"
             : "";
           var cacheTagHtml = msg.cached
-            ? '<span class="hc-ai-cache-tag" title="命中本页会话缓存，消耗 0 Token（点重试可重新生成）">⚡ 0 Token 复用</span>'
+            ? '<span class="hc-ai-cache-tag" title="命中本页会话缓存，消耗 0 Token">⚡ 0 Token 复用</span>'
+            : "";
+          var sess = curSession();
+          var regenHtml = !sess.pendingMsg && !sess.lastFailed && canRegenerate(sess, msgIdx)
+            ? '<button type="button" class="hc-ai-msg-regen" title="成功后替换本条回答">' + ICONS.retry + "<span>重新生成</span></button>"
             : "";
           meta.innerHTML =
             cacheTagHtml +
             toDirectHtml +
-            '<button type="button" class="hc-ai-msg-regen" title="重新生成">' + ICONS.retry + "<span>重试</span></button>" +
+            regenHtml +
             '<button type="button" class="hc-ai-msg-copy" title="复制整条回复">' + ICONS.copy + "<span>复制</span></button>";
           var bubble = document.createElement("div");
           bubble.className = "hc-ai-bubble";
           if (isPending) {
-            bubble.innerHTML = '<div class="hc-ai-typing" aria-label="思考中"><span></span><span></span><span></span></div>';
+            bubble.innerHTML = '<div class="hc-ai-wait" role="status">' +
+              '<div class="hc-ai-typing" aria-hidden="true"><span></span><span></span><span></span></div>' +
+              (curSession().retrying ? "正在重试原问题…" : "正在等待回复…") + "</div>";
           } else {
             bubble.innerHTML = renderAssistantHtml(msg.content || "", msg.reasoning || "", { thinking: false });
             renderBubbleMath(bubble);
           }
-          wrap.appendChild(meta);
+          // 未完成的气泡不展示尚不可用的“重试”和“复制”。
+          if (typeof msgIdx === "number") wrap.appendChild(meta);
           wrap.appendChild(bubble);
 
           if ((Array.isArray(msg.skills) && msg.skills.length) || (Array.isArray(msg.refs) && msg.refs.length)) {
@@ -2375,7 +2714,7 @@
       if (histDrawerOpen) openHistoryDrawer(false);
       var prevSess = sessions[prevMode];
       prevSess.draft = inputEl.value;
-      prevSess.scrollTop = msgsEl.scrollTop;
+      prevSess.scrollTop = isNearBottom(msgsEl) ? null : msgsEl.scrollTop;
 
       cfg.mode = nextMode;
       saveCfg(cfg);
@@ -2392,9 +2731,28 @@
       pulseAnim(msgsEl, nextMode === "interactive" ? "hc-ai-slide-l" : "hc-ai-slide-r", 230);
     }
 
-    function isNearBottom(el, threshold) {
-      if (!el) return true;
-      return el.scrollHeight - el.scrollTop - el.clientHeight <= (threshold || 56);
+    // 只容忍不到一行的误差，向上滚一行（包括方向键）即可暂停跟随。
+    function isNearBottom(el) {
+      return el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+    }
+
+    function syncLatest() {
+      latestEl.hidden = isNearBottom(msgsEl);
+    }
+
+    latestEl.onclick = function () {
+      msgsEl.focus({ preventScroll: true });
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+      syncLatest();
+    };
+    msgsEl.addEventListener("scroll", syncLatest, { passive: true });
+    if (window.ResizeObserver) {
+      // 软键盘和多行输入会改变消息区高度；只在原本跟随时贴底。
+      new window.ResizeObserver(function () {
+        if (!msgsEl.clientHeight) return;
+        if (latestEl.hidden) msgsEl.scrollTop = msgsEl.scrollHeight;
+        syncLatest();
+      }).observe(msgsEl);
     }
 
     function renderHistory(preserveScroll) {
@@ -2406,14 +2764,14 @@
         var quickList = QUICK_PROMPTS_BY_MODE[mode] || QUICK_PROMPTS_BY_MODE.direct;
         var welcomeTitle = mode === "interactive" ? "互动教学窗口" : "直答助教窗口";
         var welcomeDesc = mode === "interactive"
-          ? "融合 GitHub teach 教学法与微靶练习闭环，独立记录本窗口练习进度。"
-          : "结合当前页、上下文语境与 Hello CTF 技能树为你直接答疑。";
+          ? "选一个练习，或告诉我你的思路。这里的对话和直答窗口分开保存。"
+          : "输入问题，或选中页面上的一段文字来提问。";
         var welcome = document.createElement("div");
         welcome.className = "hc-ai-welcome";
         welcome.innerHTML =
           "<strong>" + welcomeTitle + "</strong>" +
           welcomeDesc +
-          (needCfg ? '<div><span class="nokey-tip" id="hcAiQuickSetup">先配置 API Key 或切换本地 Ollama →</span></div>' : "") +
+          (needCfg ? '<div><button type="button" class="nokey-tip" id="hcAiQuickSetup">先配置 API Key 或切换本地 Ollama →</button></div>' : "") +
           '<div class="hc-ai-quick">' +
             quickList.map(function (q, idx) {
               return '<button type="button" class="hc-ai-chip" data-qi="' + idx + '">' + esc(q.label) + "</button>";
@@ -2421,7 +2779,10 @@
           "</div>";
         msgsEl.appendChild(welcome);
         var quickSetup = welcome.querySelector("#hcAiQuickSetup");
-        if (quickSetup) quickSetup.onclick = function () { openSettings(true); };
+        if (quickSetup) quickSetup.onclick = function () {
+          openSettings(true);
+          keyEl.focus();
+        };
         welcome.querySelectorAll(".hc-ai-chip").forEach(function (chip) {
           chip.onclick = function () {
             var item = quickList[Number(chip.dataset.qi)];
@@ -2435,7 +2796,11 @@
           };
         });
       } else {
-        sess.history.forEach(function (m, idx) { appendMessageDom(m, false, idx); });
+        sess.history.forEach(function (m, idx) {
+          // 重新生成时仅临时隐藏原回答，停止或失败后直接恢复。
+          if (sess.regenerating && idx === sess.history.length - 1) return;
+          appendMessageDom(m, false, idx);
+        });
         if (sess.pendingMsg) {
           var pm = sess.pendingMsg;
           var hasStream = Boolean(pm.content || pm.reasoning);
@@ -2453,10 +2818,12 @@
         } else if (sess.lastFailed) {
           var failure = document.createElement("div");
           failure.className = "hc-ai-msg assistant";
-          failure.setAttribute("role", "alert");
-          failure.innerHTML = '<div class="hc-ai-bubble"><p>请求失败：' + esc(sess.lastFailed.reason) + '</p>' +
-            renderMarkdown(sess.lastFailed.tip) +
-            '<div><button type="button" class="hc-ai-retry-btn">↻ 点击重试</button></div></div>';
+          var failed = sess.lastFailed;
+          failure.innerHTML = '<div class="hc-ai-bubble"><div class="hc-ai-failure" role="alert">' +
+            '<strong>' + esc(failed.reason) + '</strong>' + esc(failed.tip) +
+            '</div><div class="hc-ai-recovery">' +
+            (failed.setting ? '<button type="button" class="hc-ai-check-settings">检查设置</button>' : "") +
+            '<button type="button" class="hc-ai-retry-btn">重试原问题</button></div></div>';
           msgsEl.appendChild(failure);
         }
       }
@@ -2465,6 +2832,7 @@
       } else {
         msgsEl.scrollTop = msgsEl.scrollHeight;
       }
+      syncLatest();
       syncNoteBtn();
     }
 
@@ -2482,6 +2850,13 @@
       }
     }
 
+    function canRegenerate(sess, idx) {
+      return idx > 0 && idx === sess.history.length - 1 &&
+        sess.history[idx].role === "assistant" && sess.history[idx - 1].role === "user";
+    }
+
+    // 选区上下文只随当前页面的提问对象保留，不额外写入聊天记录或本地存储。
+    var turnContexts = new WeakMap();
     async function sendPrompt(text, opts) {
       var content = String(text || "").trim();
       if (!content) return;
@@ -2491,6 +2866,10 @@
         finalizeActiveStream(reqMode, true);
         return;
       }
+
+      var regenerate = Boolean(opts && opts.regenerate);
+      if (regenerate && (!canRegenerate(sess, sess.history.length - 1) ||
+          sess.history[sess.history.length - 2].content !== content)) return;
 
       if (SECRET_LEAK_RE.test(content)) {
         var proceed = window.confirm(
@@ -2520,13 +2899,18 @@
       sess.sessionId = reqSessionId;
       // 重试复用原问题，通过配置校验前不动历史和重试入口。
       var retry = opts && opts.retry && sess.lastFailed && sess.lastFailed.text === content;
-      var historyBeforeCurrent = retry ? sess.history.slice(0, -1) : sess.history.slice();
-      var prevHistoryLen = historyBeforeCurrent.length;
+      var prevHistoryLen = sess.history.length - (regenerate ? 2 : retry ? 1 : 0);
+      var historyBeforeCurrent = sess.history.slice(0, prevHistoryLen);
       sess.lastFailed = null;
-      if (!retry) {
-        sess.history.push({ role: "user", content: content });
+      if (!retry && !regenerate) {
+        var question = { role: "user", content: content };
+        if (opts && (opts.selectionCtx || opts.isDrill)) {
+          turnContexts.set(question, { selectionCtx: opts.selectionCtx, isDrill: opts.isDrill });
+        }
+        sess.history.push(question);
         persistSession(reqMode);
       }
+      var turnOpts = turnContexts.get(sess.history[prevHistoryLen]) || opts;
       if (!opts || opts.clearInput !== false) {
         sess.draft = "";
         if (curMode() === reqMode) {
@@ -2539,7 +2923,7 @@
       }
 
       var cacheKey = [reqMode, cfg.preset || "", cfg.model || "", cfg.tokenTier || "auto", window.location.pathname, content].join("||");
-      var allowRespCache = !(opts && (opts.bypassCache || opts.isDrill)) &&
+      var allowRespCache = !regenerate && !(opts && (opts.bypassCache || opts.isDrill)) &&
         reqMode === "direct" && (prevHistoryLen === 0 || Boolean(opts && opts.cacheable));
       if (allowRespCache) {
         var cacheMap = loadRespCache();
@@ -2561,6 +2945,8 @@
 
       var assistantMsg = { role: "assistant", content: "", reasoning: "", refs: [] };
       sess.pendingMsg = assistantMsg;
+      sess.regenerating = regenerate;
+      sess.retrying = Boolean(retry || regenerate);
       if (curMode() === reqMode) renderHistory();
 
       var ctrl = new AbortController();
@@ -2580,7 +2966,7 @@
         var botWrap = msgsEl.lastElementChild;
         var botBubble = botWrap && botWrap.querySelector(".hc-ai-bubble");
         if (!botBubble) return;
-        var stick = isNearBottom(msgsEl, 56);
+        var stick = isNearBottom(msgsEl);
         var parsed = splitThinkTags(assistantMsg.content, assistantMsg.reasoning);
         var isThinking = !parsed.content && Boolean(parsed.reasoning);
         var forceOpen = false;
@@ -2602,6 +2988,7 @@
 
       function updateStream(content, reasoning) {
         if (!isCurrentRequest()) return;
+        deadline.progress();
         assistantMsg.content = content;
         assistantMsg.reasoning = reasoning;
         if (paintRaf !== null || curMode() !== reqMode) return;
@@ -2612,8 +2999,8 @@
 
       try {
         var reqCfg = Object.assign({}, cfg, { mode: reqMode });
-        var selectionCtx = (opts && opts.selectionCtx) || null;
-        var effectiveTier = resolveEffectiveTier(reqCfg, content, prevHistoryLen, selectionCtx, opts);
+        var selectionCtx = (turnOpts && turnOpts.selectionCtx) || null;
+        var effectiveTier = resolveEffectiveTier(reqCfg, content, prevHistoryLen, selectionCtx, turnOpts);
         var prof = getTierProfile(reqCfg, effectiveTier);
         var shortFollow = isShortFollowUp(content, prevHistoryLen, selectionCtx);
         var skipDyn = Boolean(selectionCtx) || (shortFollow && effectiveTier !== "full");
@@ -2623,12 +3010,13 @@
           ? (content + " " + selectionCtx.headingPath)
           : content;
         var skipHeavySkill = shortFollow && effectiveTier !== "full";
-        var ctxTasks = await Promise.all([
+        var deadline = netMod.createChatDeadline(ctrl);
+        var ctxTasks = await deadline.wait(Promise.all([
           reqCfg.useSiteRag ? searchSiteRefs(retrievalQuery, prof.refCount) : Promise.resolve([]),
           (reqCfg.useSkill !== false && !skipHeavySkill)
             ? routeHelloCtfSkill(retrievalQuery, pageCtx, { maxDomains: prof.skillDomains, budget: prof.skillBudget })
             : Promise.resolve({ skills: [], contextText: "" })
-        ]);
+        ]));
         if (!isCurrentRequest()) return;
         var refs = ctxTasks[0];
         var skillCtx = ctxTasks[1];
@@ -2646,21 +3034,27 @@
         };
         if (prof.maxTokens > 0) reqBody.max_tokens = prof.maxTokens;
 
-        var resp = await netMod.requestChatCompletion({
+        deadline.progress();
+        var resp = await deadline.wait(netMod.requestChatCompletion({
           endpointCheck: endpointCheck,
           authHeader: resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck),
           signal: ctrl.signal,
           body: reqBody
-        });
-        var result = await netMod.readChatCompletion(resp, updateStream);
+        }));
+        var result = await deadline.wait(netMod.readChatCompletion(resp, updateStream));
         if (!isCurrentRequest()) return;
         var finalSplit = splitThinkTags(result.content, result.reasoning);
+        if (regenerate && (!result.cacheable || !finalSplit.content.trim())) {
+          throw new Error("重新生成未完整结束");
+        }
         assistantMsg.content = finalSplit.content || (finalSplit.reasoning ? "" : "（接口未返回有效文本）");
         assistantMsg.reasoning = finalSplit.reasoning;
         assistantMsg.refs = refs;
         assistantMsg.skills = (skillCtx && skillCtx.skills) || [];
         sess.pendingMsg = null;
-        sess.history.push(assistantMsg);
+        sess.regenerating = false;
+        if (regenerate) sess.history[sess.history.length - 1] = assistantMsg;
+        else sess.history.push(assistantMsg);
         persistSession(reqMode);
         if (allowRespCache && result.cacheable && assistantMsg.content) {
           var nextCache = loadRespCache();
@@ -2674,41 +3068,66 @@
           };
           saveRespCache(nextCache);
         }
-        if (curMode() === reqMode) {
-          var stickEnd = isNearBottom(msgsEl, 56);
-          if (!stickEnd) sess.scrollTop = msgsEl.scrollTop;
-          renderHistory(!stickEnd);
-        }
+        if (curMode() === reqMode) renderAfterStream(sess);
       } catch (err) {
         // 手动停止、切换会话时已同步保存片段，旧请求不能写回新会话。
         if (!isCurrentRequest()) return;
         sess.pendingMsg = null;
-        var reason = err && err.message ? err.message : String(err);
-        var tip = "请检查接口地址、模型名称和服务状态后重试。";
-        if (/(?:HTTP|接口错误)\s+(401|403)\b/i.test(reason)) {
-          tip = "API Key 无效、已过期或权限不足，请在设置中检查密钥。";
-        } else if (/(?:HTTP|接口错误)\s+429\b/i.test(reason)) {
-          tip = "请求过于频繁或额度不足，请稍后重试。";
-        } else if (/Failed to fetch|NetworkError|Load failed/i.test(reason)) {
-          tip = endpointCheck.isLoopback
-            ? "无法连接本地服务，请检查 Ollama 是否已启动并允许当前站点访问。"
-            : "请检查网络连接及接口的跨域访问设置。";
-        }
-        sess.lastFailed = { text: content, selectionCtx: selectionCtx, reason: reason, tip: tip };
-        if (curMode() === reqMode) renderHistory();
+        var feedback = chatFailureFeedback(err, endpointCheck.isLoopback, Boolean(assistantMsg.content || assistantMsg.reasoning));
+        sess.regenerating = false;
+        if (regenerate) feedback.tip = "已保留原回答。" + feedback.tip;
+        sess.lastFailed = Object.assign({ text: content, selectionCtx: selectionCtx, regenerate: regenerate }, feedback);
+        if (curMode() === reqMode) renderAfterStream(sess);
       } finally {
+        if (deadline) deadline.dispose();
         if (paintRaf !== null) {
           if (window.cancelAnimationFrame) window.cancelAnimationFrame(paintRaf);
           else clearTimeout(paintRaf);
         }
         if (sess.ctrl === ctrl) {
           sess.ctrl = null;
-          if (curMode() === reqMode) {
-            setBusy(false);
-            if (isNearBottom(msgsEl, 56)) msgsEl.scrollTop = msgsEl.scrollHeight;
-          }
+          if (curMode() === reqMode) setBusy(false);
         }
       }
+    }
+
+    // 只展示本地文案与状态码，不回显可能包含敏感内容的异常原文。
+    function chatFailureFeedback(err, local, interrupted) {
+      var message = String((err && err.message) || "");
+      var match = /^(?:HTTP|接口错误)\s+([45]\d\d)$/i.exec(message);
+      var code = match && Number(match[1]);
+      if (message === "重新生成未完整结束") {
+        return { reason: "新回答不完整", tip: "可重试原问题，或检查模型的输出长度设置。" };
+      }
+      if (code === 401 || code === 403) {
+        return { reason: "访问被拒绝（" + code + "）", tip: local ? "请检查本地服务的访问权限。" : "请检查 API Key 是否有效，以及是否有权限使用该模型。", setting: local ? "base" : "key" };
+      }
+      if (code === 429) {
+        return { reason: "请求受限（429）", tip: "请稍后重试。若仍受限，请检查服务商的剩余额度。" };
+      }
+      if (code === 408 || code === 504 || (err && err.name === "TimeoutError")) {
+        return interrupted
+          ? { reason: "回复中途超时", tip: "不完整的回复未保存。请检查网络后重试。" }
+          : { reason: "等待回复超时", tip: "请检查网络，稍后再试。" };
+      }
+      if (code >= 500) {
+        return { reason: "服务暂时不可用（" + code + "）", tip: "请稍后重试，暂时无需修改设置。" };
+      }
+      if (code || /有效 JSON|文本格式无效|可读的数据流/.test(message)) {
+        return { reason: code ? "请求失败（" + code + "）" : "无法读取回复", tip: "请检查接口地址和模型名称是否正确。", setting: "base" };
+      }
+      if (interrupted || /传输中断/.test(message)) {
+        return { reason: "回复中断", tip: "不完整的回复未保存。请检查网络后重试。" };
+      }
+      if (/Failed to fetch|NetworkError|Load failed/i.test(message)) {
+        return local
+          ? { reason: "无法连接本地服务", tip: "请确认 Ollama 已启动并允许本站访问。", setting: "base" }
+          : { reason: "无法连接模型服务", tip: "请检查网络和接口是否允许本站访问。", setting: "base" };
+      }
+      if (/未返回有效文本/.test(message)) {
+        return { reason: "没有收到回复内容", tip: "可重试原问题，或检查当前模型是否支持对话。", setting: "model" };
+      }
+      return { reason: "请求失败", tip: "请稍后重试，或检查接口地址与模型名称。", setting: "base" };
     }
 
     /* ---------- 事件绑定 ---------- */
@@ -2940,9 +3359,33 @@
       });
     })();
 
+    // 移动端键盘可能只缩短可视区域，不改变布局视口。仅在未捏合缩放时避让。
+    var viewport = window.visualViewport;
+    function syncMobileViewport() {
+      if (!viewport) return;
+      if (window.innerWidth > 640 || viewport.scale !== 1 || viewport.height <= 0 ||
+          window.innerHeight - viewport.height <= 72) {
+        panel.style.removeProperty("--hc-ai-vv-bottom");
+        panel.style.removeProperty("--hc-ai-vv-max");
+        return;
+      }
+      var covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      panel.style.setProperty("--hc-ai-vv-bottom", (covered + 12) + "px");
+      panel.style.setProperty("--hc-ai-vv-max", Math.max(0, viewport.height - 24) + "px");
+    }
+    function onViewportChange() {
+      if (!panel.hidden) syncMobileViewport();
+    }
+    if (viewport) {
+      viewport.addEventListener("resize", onViewportChange);
+      viewport.addEventListener("scroll", onViewportChange);
+    }
+
     window.addEventListener("resize", function () {
+      onViewportChange();
       if (window.innerWidth <= 640) {
         document.documentElement.classList.remove("hc-ai-dock-open");
+        if (!panel.hidden) applyPanelLayout();
         return;
       }
       if (btn.style.left) {
@@ -2968,9 +3411,13 @@
         closeTimer = 0;
       }
       btn.classList.toggle("open", show);
+      btn.setAttribute("aria-expanded", String(show));
+      btn.setAttribute("aria-label", show ? "收起 CTF 助教" : "打开 CTF 助教");
+      panel.inert = !show;
       if (show) {
         panel.classList.remove("closing");
         panel.hidden = false;
+        syncMobileViewport();
         applyPanelLayout();
         syncHeaderState();
         renderHistory();
@@ -2979,10 +3426,13 @@
         } else {
           setTimeout(syncModePill, 0);
         }
-        if (!settingsOpen) inputEl.focus();
+        if (settingsOpen) settingsEl.querySelector("#hcAiBack").focus();
+        else if (histDrawerOpen) histDrawerEl.querySelector("#hcAiHistBack").focus();
+        else inputEl.focus({ preventScroll: true });
       } else {
         document.documentElement.classList.remove("hc-ai-dock-open");
         if (panel.hidden) return;
+        btn.focus({ preventScroll: true });
         panel.classList.add("closing");
         closeTimer = setTimeout(function () {
           closeTimer = 0;
@@ -3186,6 +3636,7 @@
     skillEl.onchange = function () { cfg.useSkill = skillEl.checked; saveCfg(cfg); syncUploadHint(); };
 
     clearKeyEl.onclick = function () {
+      resetConnectionFeedback();
       runtimeApiKey = "";
       runtimeApiKeyHost = "";
       ["direct", "interactive"].forEach(function (m) {
@@ -3213,72 +3664,95 @@
     };
 
     panel.querySelector("#hcAiSave").onclick = function () {
-      var endpointCheck = validateEndpoint(baseEl.value, cfg.preset, cfg.customHosts);
-      if (!endpointCheck.ok) {
-        statusEl.textContent = endpointCheck.msg;
+      var endpointCheck = checkConnectionFields();
+      if (!endpointCheck) return;
+      var next = Object.assign({}, cfg, {
+        preset: draftPreset, storageMode: draftStorage,
+        baseUrl: endpointCheck.url, model: modelEl.value.trim()
+      });
+      var effectiveKey = endpointCheck.isLoopback ? "" :
+        (keyEl.value.trim() || (runtimeApiKeyHost === endpointCheck.host ? runtimeApiKey : ""));
+      var host = effectiveKey ? endpointCheck.host : "";
+      var inSession = next.storageMode === "session";
+
+      // 先写不含密钥的设置；失败时保留原连接与表单，不把草稿变成可自动保存的配置。
+      var error = "";
+      if (!saveCfg(next)) {
+        error = "设置写入失败，原连接未变。请检查浏览器存储后重试。";
+      } else if (!saveSessionKey(inSession ? effectiveKey : "", inSession ? host : "")) {
+        error = saveCfg(cfg)
+          ? "标签页密钥存储更新失败，已恢复原设置。请检查浏览器存储后重试。"
+          : "密钥更新失败，浏览器设置未能恢复。本页仍使用原连接，请重新保存。";
+      }
+      if (error) {
+        connectionResult = "saveFailed";
+        syncConnectionBadge();
+        statusEl.textContent = error;
         statusEl.className = "hc-ai-status err";
         return;
       }
-      var typedKey = keyEl.value.trim();
-      cfg.baseUrl = endpointCheck.url;
-      cfg.model = modelEl.value.trim();
-      saveLocalKey("");
 
-      if (endpointCheck.isLoopback) {
-        runtimeApiKey = "";
-        runtimeApiKeyHost = "";
-        saveSessionKey("", "");
-        statusEl.textContent = "已保存本地 Ollama 配置（免密钥，不发送云端 Key）";
-      } else {
-        var effectiveKey = typedKey || (runtimeApiKeyHost === endpointCheck.host ? runtimeApiKey : "");
-        runtimeApiKey = effectiveKey;
-        runtimeApiKeyHost = effectiveKey ? endpointCheck.host : "";
-        if (cfg.storageMode === "session") {
-          saveSessionKey(effectiveKey, runtimeApiKeyHost);
-          statusEl.textContent = "已保存到当前标签页会话（密钥已隐藏，关页销毁）";
-        } else {
-          saveSessionKey("", "");
-          statusEl.textContent = "已仅存内存（刷新页面或关闭标签页即销毁）";
-        }
-      }
-      saveCfg(cfg);
+      Object.assign(cfg, next);
+      runtimeApiKey = effectiveKey;
+      runtimeApiKeyHost = host;
+      saveLocalKey("");
+      baseEl.value = cfg.baseUrl;
+      modelEl.value = cfg.model;
+      connectionResult = "saved";
       syncKeyInputPlaceholder();
       syncHeaderState();
       syncStoreModeUI();
       renderHistory();
+      statusEl.textContent = endpointCheck.isLoopback ? "本地设置已保存，不发送云端密钥。"
+        : !effectiveKey ? "连接设置已保存，尚未配置 API Key。"
+        : inSession ? "设置已保存。密钥仅保留在当前标签页会话。"
+        : "设置已保存。密钥仅保留在内存，刷新后需重新填写。";
       statusEl.className = "hc-ai-status ok";
     };
 
-    panel.querySelector("#hcAiTest").onclick = async function () {
-      var model = modelEl.value.trim();
-      var endpointCheck = validateEndpoint(baseEl.value, cfg.preset, cfg.customHosts);
-      if (!endpointCheck.ok) {
-        statusEl.textContent = endpointCheck.msg;
-        statusEl.className = "hc-ai-status err";
-        return;
+    testBtn.onclick = async function () {
+      if (connectionTest) return;
+      var endpointCheck = checkConnectionFields();
+      if (!endpointCheck) return;
+      var typedTestKey = keyEl.value.trim();
+      var authHeader = resolveAuthHeader(typedTestKey || runtimeApiKey,
+        typedTestKey ? endpointCheck.host : runtimeApiKeyHost, endpointCheck);
+      if (!endpointCheck.isLoopback && !authHeader) {
+        return connectionError(keyEl, "请先填写该服务的 API Key。");
       }
-      if (!model) {
-        statusEl.textContent = "请先填写模型名";
-        statusEl.className = "hc-ai-status err";
-        return;
-      }
-      statusEl.textContent = "测试中…";
-      statusEl.className = "hc-ai-status";
+      var attempt = new AbortController();
+      connectionTest = attempt;
+      syncConnectionBadge();
+      testBtn.setAttribute("aria-disabled", "true");
+      testBtn.textContent = "测试中…";
+      statusEl.textContent = "正在测试连接…";
+      var timer = setTimeout(function () { attempt.abort(); }, 20000);
       try {
-        var typedTestKey = keyEl.value.trim();
-        var testKey = typedTestKey || runtimeApiKey;
-        var testKeyHost = typedTestKey ? endpointCheck.host : runtimeApiKeyHost;
         var resp = await netMod.requestChatCompletion({
           endpointCheck: endpointCheck,
-          authHeader: resolveAuthHeader(testKey, testKeyHost, endpointCheck),
-          body: { model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 8 }
+          signal: attempt.signal,
+          authHeader: authHeader,
+          body: { model: modelEl.value.trim(), messages: [{ role: "user", content: "hi" }], max_tokens: 8 }
         });
         await netMod.readChatCompletion(resp);
-        statusEl.textContent = "连接成功";
+        if (connectionTest !== attempt) return;
+        connectionResult = "tested";
+        statusEl.textContent = hasConnectionDraft() ? "连接成功。测试不会保存修改，请点击「保存设置」。" : "当前连接测试通过。";
         statusEl.className = "hc-ai-status ok";
       } catch (e) {
-        statusEl.textContent = "连接失败：" + (e.message || "网络/CORS 错误");
+        if (connectionTest !== attempt) return;
+        connectionResult = "testFailed";
+        var feedback = chatFailureFeedback(attempt.signal.aborted ? { name: "TimeoutError" } : e, endpointCheck.isLoopback, false);
+        statusEl.textContent = feedback.reason + "。" + feedback.tip;
         statusEl.className = "hc-ai-status err";
+      } finally {
+        clearTimeout(timer);
+        if (connectionTest === attempt) {
+          connectionTest = null;
+          syncConnectionBadge();
+          testBtn.removeAttribute("aria-disabled");
+          testBtn.textContent = "测试连接";
+        }
       }
     };
 
@@ -3417,17 +3891,19 @@
         var sess = curSession();
         if (sess.ctrl) return;
         var msgWrap = regenBtn.closest(".hc-ai-msg");
-        var idx = msgWrap && msgWrap.dataset.msgIdx ? parseInt(msgWrap.dataset.msgIdx, 10) : -1;
-        if (isNaN(idx) || idx < 0 || idx >= sess.history.length) return;
-        var userIdx = -1;
-        for (var k = idx - 1; k >= 0; k--) {
-          if (sess.history[k] && sess.history[k].role === "user") { userIdx = k; break; }
-        }
-        if (userIdx < 0) return;
-        var retryText = sess.history[userIdx].content;
-        sess.history = sess.history.slice(0, userIdx);
-        persistSession(curMode());
-        sendPrompt(retryText, { mode: curMode(), clearInput: false, bypassCache: true });
+        var idx = msgWrap ? Number(msgWrap.dataset.msgIdx) : -1;
+        if (sess.lastFailed || !canRegenerate(sess, idx)) return;
+        sendPrompt(sess.history[idx - 1].content, { mode: curMode(), clearInput: false, regenerate: true });
+        return;
+      }
+      if (e.target.closest(".hc-ai-check-settings")) {
+        var lastFailure = curSession().lastFailed;
+        if (!lastFailure || !lastFailure.setting) return;
+        openSettings(true);
+        statusEl.textContent = lastFailure.tip;
+        statusEl.className = "hc-ai-status err";
+        var field = lastFailure.setting === "key" ? keyEl : lastFailure.setting === "model" ? modelEl : baseEl;
+        field.focus();
         return;
       }
       var retryBtn = e.target.closest(".hc-ai-retry-btn");
@@ -3438,6 +3914,7 @@
         sendPrompt(failed.text, {
           mode: curMode(),
           retry: true,
+          regenerate: failed.regenerate,
           bypassCache: true,
           clearInput: false,
           selectionCtx: failed.selectionCtx
@@ -3683,10 +4160,13 @@
           return;
         }
       }
-      if (e.key === "Escape") {
-        hideSelBar();
+      if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) {
+        if (!selBar.hidden) { hideSelBar(); return; }
+        if (panel.hidden || panel.classList.contains("closing") || !panel.contains(e.target)) return;
+        e.preventDefault();
         if (settingsOpen) openSettings(false);
-        else if (!panel.hidden) openPanel(false);
+        else if (histDrawerOpen) openHistoryDrawer(false);
+        else openPanel(false);
       }
     });
 
@@ -3727,7 +4207,7 @@
           saveCfg(cfg);
           if (baseEl) baseEl.value = cfg.baseUrl;
           if (modelEl) modelEl.value = cfg.model;
-          renderPresets();
+          renderPresets(true);
           syncKeyInputPlaceholder();
           syncHeaderState();
           syncStoreModeUI();
@@ -3767,6 +4247,7 @@
           }
           try {
             var pair = await generatePkcePair();
+            cfg.storageMode = draftStorage;
             cfg.preset = "openrouter";
             cfg.baseUrl = "https://openrouter.ai/api/v1";
             var typedModel = (modelEl && modelEl.value || "").trim();
@@ -3822,6 +4303,7 @@
       }
 
     syncHeaderState();
+    syncDrawerFocus();
     syncModePlaceholder();
     renderQuoteBar(curSession().quote);
     renderHistory();
@@ -3854,10 +4336,14 @@
         storage.then(function () { return loadAiModule("session"); }),
         loadAiModule("network")
       ]);
+      // 旧的一次加载超时后，模块即使才返回，也不能影响新一轮初始化。
+      if (scriptEl && scriptEl.hcAiExpired) return;
       bindCoreModules(mods);
       partialMount = true;
       mount();
+      if (scriptEl && scriptEl.onAiReady) scriptEl.onAiReady();
     } catch (err) {
+      if (scriptEl && scriptEl.hcAiExpired) return;
       window.__hcAiWidget = false;
       if (partialMount) {
         ["hc-ai-btn", "hc-ai-panel", "hc-ai-sel", "hc-ai-style"].forEach(function (id) {

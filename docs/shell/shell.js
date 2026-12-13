@@ -281,18 +281,21 @@
 
       var tip = document.createElement("div");
       tip.id = "hc-ai-launcher-tip";
+      tip.setAttribute("role", "status");
+      tip.setAttribute("aria-atomic", "true");
       tip.hidden = true;
       tip.textContent = "正在加载 CTF 助教…";
       tip.style.cssText =
         "position:fixed;right:76px;bottom:30px;z-index:9990;padding:6px 12px;border-radius:999px;" +
         "background:#0f172a;color:#f8fafc;font-size:12px;font-weight:500;line-height:1.3;" +
         "border:1px solid rgba(255,255,255,.14);box-shadow:0 8px 20px -6px rgba(15,23,42,.45);" +
-        "pointer-events:none;white-space:nowrap;";
+        "pointer-events:none;max-width:calc(100vw - 92px);box-sizing:border-box;overflow-wrap:anywhere;";
 
       function resetLauncher(errTitle) {
         loading = false;
         window.__hcAiAutoOpen = false;
         btn.disabled = false;
+        btn.setAttribute("aria-busy", "false");
         btn.style.opacity = "1";
         btn.style.cursor = "pointer";
         btn.innerHTML = SPARK_SVG;
@@ -325,6 +328,7 @@
         loading = true;
         window.__hcAiAutoOpen = true;
         btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
         btn.style.opacity = ".86";
         btn.style.cursor = "wait";
         btn.innerHTML = SPIN_SVG;
@@ -336,13 +340,26 @@
         var s = document.createElement("script");
         s.async = true;
         s.src = siteUrl("shell/ai-widget.js");
-        s.onAiInitError = function (partialMount) {
+        // 覆盖入口脚本和依赖模块；超时后只由用户重试，迟到的入口不能重复挂载。
+        var deadline = window.setTimeout && window.setTimeout(function () {
+          s.onAiInitError(false, "CTF 助教加载超时，点击重试");
+        }, 15000);
+        s.onAiReady = function () {
+          if (deadline != null) window.clearTimeout(deadline);
+          loading = false;
+          document.removeEventListener("keydown", onAiKey);
+        };
+        s.onAiInitError = function (partialMount, message) {
+          if (!loading || s.hcAiExpired) return;
+          if (deadline != null) window.clearTimeout(deadline);
+          s.hcAiExpired = true;
+          window.__hcAiWidget = false;
           if (partialMount) {
             btn.removeEventListener("click", triggerLoad);
             document.removeEventListener("keydown", onAiKey);
             btn.addEventListener("click", function () { window.location.reload(); });
           }
-          resetLauncher(partialMount ? "CTF 助教初始化失败，点击刷新页面" : "CTF 助教初始化失败，点击重试");
+          resetLauncher(message || (partialMount ? "CTF 助教初始化失败，点击刷新页面" : "CTF 助教加载失败，点击重试"));
           btn.setAttribute("aria-label", btn.title);
           tip.textContent = btn.title;
           tip.hidden = false;
