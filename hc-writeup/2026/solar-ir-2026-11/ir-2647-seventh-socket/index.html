@@ -1,0 +1,1390 @@
+
+
+
+
+
+<!DOCTYPE html>
+<html lang="zh" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+    <title>2026年11月solar应急响应公益月赛 - Misc - IR-2647「第七插口」抓包分析 | HBEU-OSC-CTF</title>
+  
+  <meta name="description" content="开源免费、新手友好的CTF(Capture The Flag,夺旗赛)入门教程">
+  <link rel="icon" href="../../../../assets/images/favicon.png">
+
+  <!-- 字体（与首页同源） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Noto+Sans+SC:wght@400;500;700;800&display=swap" rel="stylesheet">
+
+  <!-- material 文章排版 CSS（pin 9.7.7 的 hash 文件名，升级主题时同步更新） -->
+  <link rel="stylesheet" href="../../../../assets/stylesheets/main.ec1eaa64.min.css">
+  <link rel="stylesheet" href="../../../../assets/stylesheets/palette.ab4e12ef.min.css">
+
+  <!-- Hello-CTF 外壳 -->
+  <link rel="stylesheet" href="../../../../shell/shell.css">
+  <link rel="stylesheet" href="../../../../shell/shell-docs.css">
+  <link rel="stylesheet" href="../../../../shell/shell-article.css">
+
+  <!-- 站点原有 extra_css（katex CDN / extra.css / bannerSlider.css 等） -->
+  
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  
+    <link rel="stylesheet" href="../../../../stylesheets/extra.css">
+  
+
+  <!-- admonition 等组件的图标 SVG 变量（原由 material base.html 注入） -->
+  
+
+
+
+  
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-V9998CDNR1"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-V9998CDNR1",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-V9998CDNR1",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+</head>
+<body data-md-color-scheme="default">
+
+  <!-- 主题初始化（先于渲染，避免闪烁）：hc-theme → shell data-theme + material slate -->
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("hc-theme"); } catch (e) {}
+      if (t) {
+        document.documentElement.dataset.theme = t;
+        document.body.setAttribute("data-md-color-scheme", t === "dark" ? "slate" : "default");
+      }
+    })();
+    window.__md_palette_sync = function (t) {
+      document.body.setAttribute("data-md-color-scheme", t === "dark" ? "slate" : "default");
+    };
+  </script>
+
+  <script src="../../../../shell/search.js"></script>
+  <script src="../../../../shell/shell.js"></script>
+  <script>Shell.mount({ active: "" });</script>
+
+  <!-- 主区：顶部文档导航 + 文章 + TOC -->
+  <div class="main">
+    <nav class="hc-topnav" aria-label="文档导航">
+      <div class="hc-topnav-inner">
+        
+          
+          
+            <a class="tn-item tn-single" href="../../../../hc-start/"><svg class="ic tn-ico"><use href="#i-flag"/></svg>快速开始</a>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-book"/></svg>前言<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-preface/">前言</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-preface/about/">关于本书</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-preface/usage/">食用方法</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-preface/join/">加入我们</a>
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-puzzle"/></svg>MISC<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/">MISC | 杂项</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/osint/">信息收集</a>
+    
+  
+    
+      <div class="tn-group">文件与编码基础</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/Encode_extra/">编码扩展</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/file/">文件基础</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/Archivefile/">压缩包</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">隐写分析</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/stego/">图片隐写</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/file_stego/">文件隐写</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/audio_stego/">音频隐写</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">取证分析</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/pcap/">流量分析</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/memory/">内存取证</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/industrial/">工控类</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-misc/file_sign/">附:文件签名表</a>
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-globe"/></svg>Web<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-web/">Web | 网络攻防</a>
+    
+  
+    
+      <div class="tn-group">环境与工具</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/web_env/">Web环境设置</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/docker_install/">Docker安装配置</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/docker_env/">Docker与漏洞环境</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/vm_lab/">虚拟机与网络模拟</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/burp/">Burp Suite</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/py_script/">Python脚本</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/http/">HTTP协议</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/web_start/">Web入门题单</a>
+    
+  
+    
+      <div class="tn-group">信息收集</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/sensitive_info/">敏感信息泄露</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">PHP专题</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/php_features/">PHP特性与常见绕过</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/php_basic/">PHP基础</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/php_unser/">PHP反序列化</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/php_code_audit/">PHP代码审计</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">注入类漏洞</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/sql_injection/">SQL注入</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/nosql/">NoSQL注入</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/xss/">XSS攻击</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/csrf/">CSRF攻击</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/ssti/">SSTI注入</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/xxe/">XXE注入</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/ssrf/">SSRF注入</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">文件类漏洞</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/file_upload/">文件上传</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/include/">文件包含</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/dir_traversal/">目录穿越</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/any_file_read/">任意文件读取</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">命令与代码执行</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/rce/">RCE</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/session_jwt/">会话与认证安全</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/logical_vuln/">逻辑漏洞</a>
+    
+  
+    
+      <div class="tn-group">语言扩展 | 世界不止有PHP</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/py_unser/">Python反序列化</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/py_sandbox/">Python沙箱逃逸</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/flask_sec/">Flask安全</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/prototype_pollution/">原型链污染</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/js_sandbox/">JS沙箱逃逸</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/js_reverse/">JS逆向</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/java_basic/">Java安全基础</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/java_unser/">Java反序列化</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/spring/">Spring漏洞</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/java_audit/">Java代码审计</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">进阶专题</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/waf_bypass/">WAF绕过</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/http_smuggling/">请求走私</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/cache_poisoning/">缓存投毒</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/xs_leaks/">XS-Leaks</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/web_crypto/">密码学应用题</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/cloud_container/">云与容器安全</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">实战能力</div>
+      
+  
+    
+      <div class="tn-group">渗透链路基础</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/pentest_flow/">渗透流程总览</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/two_layer/">两层网络实战</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/foothold/">立足点建立</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/internal_recon/">内网信息收集</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/proxy_tunnel/">代理与隧道</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">多层网络渗透</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/three_layer/">三层网络实战</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/multi_layer/">多层网络综合</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/ad_basic/">域渗透入门</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/lateral/">横向移动</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">对抗与综合</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-web/awd/">AWD模式</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/web_pwn/">Web与二进制结合</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/nday/">Nday利用</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-web/review/">Writeup复盘方法</a>
+    
+  
+
+    
+  
+
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-lock"/></svg>Crypto<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/">Crypto | 密码学</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/env/">环境配置</a>
+    
+  
+    
+      <div class="tn-group">基础知识</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/Recap/">前情提要</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/Encode/">编码基础</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">密码体系</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/Classicalcipher/">古典密码</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-crypto/Moderncipher/">现代密码</a>
+    
+  
+
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-cpu"/></svg>Reverse<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/">逆向工程</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%BC%95%E5%AF%BC%E7%AF%87%EF%BC%9A%E7%81%B5%E9%AD%82FAQ/">引导篇：灵魂FAQ</a>
+    
+  
+    
+      <div class="tn-group">编译与可执行文件</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/C%E8%AF%AD%E8%A8%80%E5%9F%BA%E7%A1%80/">C语言基础</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%AD%98%E5%82%A8%E7%BB%93%E6%9E%84/">存储结构</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/Quick%20Start%EF%BC%9A%E5%8F%AF%E6%89%A7%E8%A1%8C%E6%96%87%E4%BB%B6/">可执行文件</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">交互式反汇编工具IDA</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/StartWithIDA/">从零开始的IDA</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/IDA%E5%8A%A8%E6%80%81%E8%B0%83%E8%AF%95/">IDA动态调试</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">常见算法</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%9F%BA%E6%9C%AC%E8%BF%90%E7%AE%97/">基本运算</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E7%BC%96%E7%A0%81%E5%9F%BA%E7%A1%80/">编码基础</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%AD%97%E8%8A%82%E6%B5%81%E7%AE%97%E6%B3%95/">字节流算法</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%88%86%E7%BB%84%E5%AF%86%E7%A0%81/">分组密码</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/z3%E7%BA%A6%E6%9D%9F%E6%B1%82%E8%A7%A3/">z3约束求解</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/Quick%20Start%EF%BC%9AASM%E6%B1%87%E7%BC%96/">x86 汇编初步</a>
+    
+  
+    
+      <div class="tn-group">代码保护与对抗</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E8%8A%B1%E6%8C%87%E4%BB%A4/">花指令</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E7%9A%84%E5%A3%B3/">加壳</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/VM/">VM</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/SMC/">SMC</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%BC%82%E5%B8%B8%E5%A4%84%E7%90%86/">异常处理</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%A4%9A%E7%BA%BF%E7%A8%8B/">多线程</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/TLS%E5%9B%9E%E8%B0%83%E5%87%BD%E6%95%B0/">TLS回调函数</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E5%8F%8D%E8%B0%83%E8%AF%95/">反调试</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E6%8E%A7%E5%88%B6%E6%B5%81%E5%B9%B3%E5%9D%A6%E5%8C%96/">控制流平坦化</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E7%AC%A6%E5%8F%B7%E6%89%A7%E8%A1%8C/">符号执行</a>
+    
+  
+    
+      <div class="tn-group">语言与框架</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/Python/">Python</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/NET/">.NET</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/Rust/">Rust</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/JavaScript/">JavaScript</a>
+    
+  
+
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/Android/">Android平台</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-reverse/%E8%A7%A3%E9%A2%98%E6%8A%80%E5%B7%A7/">解题技巧</a>
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-terminal"/></svg>Pwn<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/">Pwn | 二进制安全</a>
+    
+  
+    
+      <div class="tn-group">环境与基础</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/wsl2_environment/">wsl2下的环境配置</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/Asm_x86/">汇编语言(x86)</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/Protections/">常见保护</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">栈溢出</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/Stack_Overflow/">栈上数组越界&栈溢出</a>
+    
+  
+
+    
+  
+    
+      <div class="tn-group">ROP利用</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/ROP/">ROP入门</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/ROP_Tricks/">常见的ROP技巧</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-pwn/rop_add_v1/">ROP进阶</a>
+    
+  
+
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-shield"/></svg>AWD<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-awd/awd_about/">AWD介绍</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-awd/awd_platform/">AWD平台</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-awd/awd_web.exp/">【WEB】AWD技巧</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-awd/awd_pwn.exp/">【PWN】AWD技巧</a>
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-bot"/></svg>AI<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-ai/">AI | 人工智能</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-ai/What_is_AI/">初识AI</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-ai/MLP/">你的第一个神经网络</a>
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-link"/></svg>区块链<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <div class="tn-group">Move</div>
+      
+  
+    
+      <a class="tn-link" href="../../../../hc-blockchain/Move/0x00/">从0开始的签到题</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-blockchain/Move/0x01/">独特的所有权</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-blockchain/Move/0x02/">神奇的时钟</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-blockchain/Move/0x03/">对象与燃气</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-blockchain/Move/0x04/">多样的泛型</a>
+    
+  
+
+    
+  
+</div>
+            </div>
+          
+        
+          
+          
+            <div class="tn-item">
+              <span class="tn-label"><svg class="ic tn-ico"><use href="#i-tag"/></svg>附录<svg class="ic tn-chev"><use href="#i-chev-down"/></svg></span>
+              <div class="tn-drop">
+  
+    
+      <a class="tn-link" href="../../../../hc-appendix/how-to-ask/">提问的智慧</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-appendix/NSSCTF_Usage/">NSSCTF平台使用</a>
+    
+  
+    
+      <a class="tn-link" href="../../../../hc-appendix/book/">推荐书单</a>
+    
+  
+</div>
+            </div>
+          
+        
+      </div>
+    </nav>
+    <div class="doc-layout">
+      <article class="md-typeset hc-article">
+        <!-- Tags -->
+
+
+<!-- Actions -->
+<!-- Actions -->
+
+
+  <!-- Edit button -->
+  
+
+  <!-- View button -->
+  
+
+
+<!-- Page content -->
+<div><h1 id="ir-2647">IR-2647「第七插口」抓包分析<a class="headerlink" href="#ir-2647" title="Permanent link">¶</a></h1>
+<blockquote>
+<p>比赛：2026年11月solar应急响应公益月赛　方向：Misc　作者：党樊樊（1ce战队）</p>
+<p>本文整理自 1ce 战队原始解题记录，仅对赛事授权附件进行离线分析。正文已移除真实 Flag、回执令牌和账号；随文提供原始题目附件，供离线复现证据链。</p>
+</blockquote>
+<h2 id="_1">题目信息<a class="headerlink" href="#_1" title="Permanent link">¶</a></h2>
+<ul>
+<li><strong>题目编号：</strong> Misc1，工单 IR-2647。</li>
+<li><strong>题目描述：</strong> 研发楼 N7 机柜断续告警，需要从维修台样包与主抓包识别有效插排上报，再关联消息队列和域控执行证据。</li>
+<li><strong>附件与环境：</strong> <code>pdu-bench.pcapng</code>、<code>relay7.pcapng</code> 及赛事提供的题目说明；Wireshark / TShark（本次复核为 4.6.2），解压归档可使用 Python 3 标准库。</li>
+<li><strong>关键线索：</strong> 多个同型号设备复用上报序号，主机告警中混有被阻断流和已批准诊断活动。</li>
+</ul>
+<p>原始题目附件：</p>
+<ul>
+<li><a href="../assets/ir-2647-readme.txt">题目说明（原 README 内容）</a></li>
+<li><a href="../assets/pdu-bench.pcapng">维修台样包 pdu-bench.pcapng</a></li>
+<li><a href="../assets/relay7.pcapng">主抓包 relay7.pcapng</a></li>
+</ul>
+<p>文中的主机、规则和 CVE 编号均按赛事附件记录描述。<code>CVE-2026-119967</code> 与 <code>CVE-2026-118146</code> 仅表示题目内置规则的映射值，本文未据此认定现实产品存在同编号漏洞。</p>
+<h2 id="_2">解题思路<a class="headerlink" href="#_2" title="Permanent link">¶</a></h2>
+<p>按“维修台协议样本 → DHCP 租约 → 请求与回执 → 网关上报指纹 → NAT / TLS random → Trace 派发 → 主机执行 → 域控会话”建立证据链。每一步使用可跨记录匹配的字段，不能仅凭时间相近、端口相同或签名命中认定利用成功。</p>
+<p>本案有效插排上报来自 <strong>PDU-N7-0481</strong>。有效设备在 DHCP 租约中对应 <code>10.44.40.27</code>；上报启动标识为 <code>3e2969d540a3c644</code>，序号为 <code>1</code>，回执令牌为 <code>[有效回执令牌 B，12 字节，已脱敏]</code>。网关记录的上报指纹为 <code>47566f695c30683e</code>，并将它关联到 NAT 映射 <code>p-1be8</code> 和 Trace <code>t-672a9e1b-9b31</code>。</p>
+<p>后续派发命中 <code>QUEUE-02</code> 上的消息队列漏洞规则并产生未批准映像执行证据，规则映射为 <code>CVE-2026-119967</code>。域控侧的异常执行发生在 <code>DC-01</code>，对应规则映射为 <code>CVE-2026-118146</code>；执行 ActivityId 为 <code>de5c1a3f-4219-43f7-aafd-af790c4ef652</code>，会话归档引用为 <code>rs-2e1fd1c701ccb8d4c859</code>。</p>
+<h2 id="_3">分析与复现<a class="headerlink" href="#_3" title="Permanent link">¶</a></h2>
+<h3 id="http">准备：导出 HTTP 归档<a class="headerlink" href="#http" title="Permanent link">¶</a></h3>
+<p>将赛事附件放入工作目录。在 Wireshark 中打开 <code>relay7.pcapng</code>，通过“文件 → 导出对象 → HTTP”保存归档；也可以在 PowerShell 使用 TShark：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">$tshark</span> <span class="p">=</span> <span class="s1">'C:\Program Files\Wireshark\tshark.exe'</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">New-Item</span> <span class="n">-ItemType</span> <span class="n">Directory</span> <span class="n">-Force</span> <span class="n">-Path</span> <span class="p">.\</span><span class="n">http-objects</span> <span class="p">|</span> <span class="nb">Out-Null</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="p">&amp;</span> <span class="nv">$tshark</span> <span class="n">-r</span> <span class="p">.\</span><span class="n">relay7</span><span class="p">.</span><span class="n">pcapng</span> <span class="p">-</span><span class="n">-export-objects</span> <span class="s1">'http,.\http-objects'</span> <span class="n">-q</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">Get-ChildItem</span> <span class="p">.\</span><span class="n">http-objects</span><span class="p">\*.</span><span class="n">ndjson</span><span class="p">.</span><span class="n">gz</span> <span class="p">|</span> <span class="nb">Select-Object</span> <span class="n">Name</span>
+</code></pre></div>
+<p>关键导出对象如下；同时存在其他工单和旧端点快照，需按工单与时间选择：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>flow_261116_0812.ndjson.gz
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>endpoint_261116_0812.ndjson.gz
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>console_261116_0812.ndjson.gz
+</code></pre></div>
+<p>这些文件是 gzip 压缩的 NDJSON，每行一个 JSON 对象。正文后续所称“归档”均指这些导出对象。网络帧号基于原始 <code>relay7.pcapng</code>，重新裁剪后可能改变。</p>
+<h3 id="1-pdu">1. 由维修台样本还原 PDU 报文<a class="headerlink" href="#1-pdu" title="Permanent link">¶</a></h3>
+<p><code>pdu-bench.pcapng</code> 只有 6 个 UDP 包，位于 <code>10.44.40.206:51120</code> 与 <code>10.44.40.5:55001</code> 之间。将以太网、VLAN、IP、UDP 头剥离后，载荷以 <code>a6 7d</code> 开始。样本中可以对照请求与回执，确认报文含有版本/消息类型、序号、启动标识、序列号及长度标记字段；回执会带回对应的令牌。</p>
+<p>主抓包中的 PDU 报文在 UDP 55001 上。Wireshark 显示为 <code>data</code> 时，可用以下过滤器定位：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>udp.port == 55001 &amp;&amp; data.data contains a6:7d
+</code></pre></div>
+<h3 id="2-dhcp">2. 用 DHCP 租约确认设备，再筛出有效上报<a class="headerlink" href="#2-dhcp" title="Permanent link">¶</a></h3>
+<p>主抓包中 MAC <code>02:40:00:00:07:4a</code> 的设备 DHCP 主机名为 <code>power-node-7</code>。稍后的 DHCP 请求/应答（帧 <strong>19773</strong>、<strong>19786</strong>）将其租约指向 <code>10.44.40.27</code>。该设备的 PDU 报文携带序列号 <code>PDU-N7-0481</code>。抓包里也有其他同型号设备及重复序号，因此不能只凭序号判断哪条上报有效。</p>
+<p>对 <code>10.44.40.27</code> 的上报检查发现，序号 <code>1</code> 有两条候选报文：</p>
+<ul>
+<li>帧 <strong>23029</strong>：启动标识 <code>3e2969d540a3c644</code>，序号 <code>1</code>，令牌为 <code>[候选令牌 A，12 字节，已脱敏]</code>；未见对应回执。</li>
+<li>帧 <strong>23033</strong>：启动标识相同、序号相同，令牌为 <code>[有效回执令牌 B，12 字节，已脱敏]</code>。</li>
+<li>帧 <strong>23034</strong>：服务端回执回带帧 23033 的 12 字节令牌，确认这一条是被接受的有效上报。</li>
+</ul>
+<p>随后网关的 HTTP 遥测请求（帧 <strong>23182</strong>）携带 <code>X-PDU-Ref: 47566f695c30683e</code>，JSON 中为 <code>serial=PDU-N7-0481</code>、<code>job=J-0421</code>、<code>sample=780</code>、<code>socket=7</code>。同一 TCP 流的 HTTP <code>202 Accepted</code> 响应带有 <code>X-Flow-Trace: t-672a9e1b-9b31</code>；流量归档也把该上报指纹和 <code>PDU-N7-0481</code> 对应起来。</p>
+<h3 id="3-trace-nat">3. 关联网关 Trace 与 NAT 映射<a class="headerlink" href="#3-trace-nat" title="Permanent link">¶</a></h3>
+<p>以下外网地址已统一替换为文档示例地址 <code>198.51.100.10</code> 和 <code>203.0.113.10</code>；在原始附件中复现时，应先按帧 21780 或 ClientHello random 读取原值，再替换显示过滤器中的地址。</p>
+<p><code>flow_261116_0812.ndjson.gz</code> 中的 gateway 记录将以下字段关联在一起：</p>
+<ul>
+<li>设备：<code>PDU-N7-0481</code></li>
+<li>上报指纹：<code>47566f695c30683e</code></li>
+<li><code>map_id</code>：<code>p-1be8</code></li>
+<li><code>trace</code>：<code>t-672a9e1b-9b31</code></li>
+<li>ClientHello random：<code>adeb8a83471985fc2b58da1295f2aa708122b5bcff714a370f6ac51eb82ff28f</code></li>
+</ul>
+<p>主抓包帧 <strong>21780</strong> 的 TLS ClientHello random 与归档值一致。相应 NAT 记录显示原始连接为 <code>10.44.40.27:51234 → 203.0.113.10:443</code>，映射后为 <code>198.51.100.10:62018 → 203.0.113.10:443</code>。虽然抓包中存在共用映射端口、时间窗口相近的候选流，ClientHello random 与 gateway 记录的精确匹配将该活动定位到 <code>p-1be8</code>。</p>
+<p>派发归档用同一个 Trace <code>t-672a9e1b-9b31</code> 将网关上报连接到消息队列流 <code>mq-6d41-02</code>，目标为 <code>10.44.21.32:1801</code>。</p>
+<h3 id="4">4. 判断消息队列主机上的实际执行<a class="headerlink" href="#4" title="Permanent link">¶</a></h3>
+<p>端点归档显示 <code>10.44.21.32</code> 是 <code>QUEUE-02</code>，运行 Windows Message Queuing，资产更新轨道为 <code>oct-baseline</code>，缺少相关 11 月更新。规则集将 <code>MQM-48E</code> 对应到网络 RCE，公告编号为 <code>CVE-2026-119967</code>。</p>
+<p>决定性证据不是单独的规则命中，而是同一流 <code>mq-6d41-02</code> 上 <code>QUEUE-02</code> 的进程启动记录：父进程 <code>mqsvc.exe</code>，映像类别 <code>unapproved_image</code>，效果为 <code>process_execution</code>。因此异常执行主机是 <strong>QUEUE-02</strong>。</p>
+<p>归档中的相邻候选流可排除：<code>mq-6d41-03</code> 命中在 <code>QUEUE-03</code>，结果是 <code>blocked</code>；<code>QUEUE-03</code> 的进程记录是已证明的计划健康探测（<code>approved_diagnostic</code> / <code>scheduled_health_probe</code>）。不能将它与 QUEUE-02 的实际执行混为一谈。</p>
+<h3 id="5">5. 判断域控上的实际执行及对应会话<a class="headerlink" href="#5" title="Permanent link">¶</a></h3>
+<p>规则集把 <code>ADS-33C</code>（Windows Active Directory Domain Services，已认证网络 RCE）映射到 <code>CVE-2026-118146</code>。资产记录显示 <code>DC-01</code> 位于 <code>oct-baseline</code>，缺少相关 11 月更新；<code>DC-02</code> 位于 <code>nov-baseline</code>，已有相关更新。</p>
+<p>端点归档中，<code>DC-01</code> 的 ActivityId <code>de5c1a3f-4219-43f7-aafd-af790c4ef652</code> 同时关联到：</p>
+<ul>
+<li><code>ADS-33C</code> 规则命中（结果为 <code>inspect</code>）；</li>
+<li><code>[域服务账号，已脱敏]</code> 的目录认证记录（<code>accepted</code>）；</li>
+<li><code>host_effect=process_execution</code>，映像类别为 <code>unapproved_image</code>。</li>
+</ul>
+<p>主机执行结果证明异常执行发生在 <strong>DC-01</strong>。控制台会话归档中，相同 ActivityId 对应一条 <code>recorded</code> 会话，账号为 <code>[系统账号，已脱敏]</code>，其 <code>replay_ref</code> 是 <code>rs-2e1fd1c701ccb8d4c859</code>。</p>
+<p>其他 DC 记录不构成这次异常执行：<code>DC-02</code> 的效果是 <code>blocked_by_policy</code>；另一个 <code>DC-01</code> 活动的效果是 <code>scheduled_diagnostic</code>，映像为 <code>approved_diagnostic</code>。这与实际执行事件区分开来。</p>
+<h2 id="_4">核心代码<a class="headerlink" href="#_4" title="Permanent link">¶</a></h2>
+<p>原始解题使用 Wireshark 过滤器定位网络证据，并读取导出的流量、端点及会话归档完成关联。常用显示过滤器如下：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a># PDU 自定义 UDP 协议
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>udp.port == 55001 &amp;&amp; data.data contains a6:7d
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a># 有效租约设备的 PDU 流量
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>ip.addr == 10.44.40.27
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a># 网关遥测 HTTP
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>http.host == "gw-03.control.fable.test" &amp;&amp; http.request.uri == "/telemetry/v2/report"
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a># TLS 候选 ClientHello
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>ip.addr == 198.51.100.10 &amp;&amp; tcp.port == 62018 &amp;&amp; tls.handshake.type == 1
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a># 消息队列派发
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>ip.addr == 10.44.21.32 &amp;&amp; tcp.port == 1801
+</code></pre></div>
+<p>将下方完整 Python 代码保存为 <code>inspect-archives.py</code>，在导出目录的上一级执行 <code>python .\inspect-archives.py</code>，筛出与已确认链路关联的记录。仅打印取证必要字段，账号和回执令牌不输出。它用于辅助阅读归档，不替代协议分析和证据判断。</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">targets</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="s2">"device_serial"</span><span class="p">:</span> <span class="s2">"PDU-N7-0481"</span><span class="p">,</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="s2">"map_id"</span><span class="p">:</span> <span class="s2">"p-1be8"</span><span class="p">,</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="s2">"trace"</span><span class="p">:</span> <span class="s2">"t-672a9e1b-9b31"</span><span class="p">,</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="s2">"flow_id"</span><span class="p">:</span> <span class="s2">"mq-6d41-02"</span><span class="p">,</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="s2">"activity_id"</span><span class="p">:</span> <span class="s2">"de5c1a3f-4219-43f7-aafd-af790c4ef652"</span><span class="p">,</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="s2">"rule"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"MQM-48E"</span><span class="p">,</span> <span class="s2">"ADS-33C"</span><span class="p">},</span>
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="p">}</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="n">allowed</span> <span class="o">=</span> <span class="p">{</span>
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>    <span class="s2">"type"</span><span class="p">,</span> <span class="s2">"host"</span><span class="p">,</span> <span class="s2">"device_serial"</span><span class="p">,</span> <span class="s2">"map_id"</span><span class="p">,</span> <span class="s2">"trace"</span><span class="p">,</span> <span class="s2">"flow_id"</span><span class="p">,</span>
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>    <span class="s2">"activity_id"</span><span class="p">,</span> <span class="s2">"replay_ref"</span><span class="p">,</span> <span class="s2">"rule"</span><span class="p">,</span> <span class="s2">"advisory"</span><span class="p">,</span> <span class="s2">"parent"</span><span class="p">,</span> <span class="s2">"effect"</span><span class="p">,</span>
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>    <span class="s2">"image_class"</span><span class="p">,</span> <span class="s2">"result"</span><span class="p">,</span> <span class="s2">"state"</span><span class="p">,</span> <span class="s2">"pdu_ref"</span><span class="p">,</span> <span class="s2">"client_hello_random"</span><span class="p">,</span>
+<a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="p">}</span>
+<a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"http-objects"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*_261116_0812.ndjson.gz"</span><span class="p">)):</span>
+<a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>    <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+<a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>    <span class="k">with</span> <span class="n">gzip</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"rt"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>        <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">stream</span><span class="p">:</span>
+<a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>            <span class="n">row</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span>
+<a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span>
+<a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>                <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">in</span> <span class="n">expected</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">expected</span><span class="p">,</span> <span class="nb">set</span><span class="p">)</span>
+<a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a>                <span class="k">else</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="o">==</span> <span class="n">expected</span>
+<a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>                <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">expected</span> <span class="ow">in</span> <span class="n">targets</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+<a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>            <span class="p">):</span>
+<a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a>                <span class="n">count</span> <span class="o">+=</span> <span class="mi">1</span>
+<a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a>                <span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">row</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">allowed</span><span class="p">},</span>
+<a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a>                                 <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">count</span><span class="si">}</span><span class="s2"> matching records"</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="_5">结果验证<a class="headerlink" href="#_5" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>答案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>涉事插排序列号</td>
+<td><code>PDU-N7-0481</code></td>
+</tr>
+<tr>
+<td>有效租约对应设备的序列号</td>
+<td><code>PDU-N7-0481</code></td>
+</tr>
+<tr>
+<td>有效上报的启动标识（线上顺序）</td>
+<td><code>3e2969d540a3c644</code></td>
+</tr>
+<tr>
+<td>有效上报的序号</td>
+<td><code>1</code>（<code>0x0001</code>）</td>
+</tr>
+<tr>
+<td>有效上报的回执令牌（12 字节）</td>
+<td><code>[有效回执令牌 B，12 字节，已脱敏]</code></td>
+</tr>
+<tr>
+<td>网关记录的上报指纹（SHA-256 前 16 位）</td>
+<td><code>47566f695c30683e</code></td>
+</tr>
+<tr>
+<td>校时后命中的 NAT <code>map_id</code></td>
+<td><code>p-1be8</code></td>
+</tr>
+<tr>
+<td>网关完整 <code>X-Flow-Trace</code></td>
+<td><code>t-672a9e1b-9b31</code></td>
+</tr>
+<tr>
+<td>出现异常执行的消息队列主机</td>
+<td><code>QUEUE-02</code></td>
+</tr>
+<tr>
+<td>消息队列 CVE</td>
+<td><code>CVE-2026-119967</code></td>
+</tr>
+<tr>
+<td>出现异常执行的域控</td>
+<td><code>DC-01</code></td>
+</tr>
+<tr>
+<td>域控 CVE</td>
+<td><code>CVE-2026-118146</code></td>
+</tr>
+<tr>
+<td>域控执行事件 ActivityId</td>
+<td><code>de5c1a3f-4219-43f7-aafd-af790c4ef652</code></td>
+</tr>
+<tr>
+<td>关联会话 <code>replay_ref</code></td>
+<td><code>rs-2e1fd1c701ccb8d4c859</code></td>
+</tr>
+</tbody>
+</table>
+<p>验证应同时满足以下条件：有效请求收到匹配的 12 字节令牌回执；gateway 记录的设备、指纹、NAT 映射和 TLS random 一致；同一 Trace 派发到 <code>mq-6d41-02</code>；该流在 <code>QUEUE-02</code> 上产生未批准映像的实际执行；<code>DC-01</code> 的规则、认证、执行与会话归档使用同一 ActivityId。完整回执令牌仅在本地原始附件中核对。</p>
+<p>本次整理用原始抓包复核了帧 21780、23029、23033、23034、23182，并从 HTTP 对象重新导出、读取三份归档，确认关键关联字段。随文提供的原始抓包保留赛事证据；HTTP 归档可按前述步骤从主抓包导出，无需额外下载。</p>
+<h2 id="_6">复盘与经验<a class="headerlink" href="#_6" title="Permanent link">¶</a></h2>
+<ul>
+<li><strong>关键知识点：</strong> 自定义二进制协议、DHCP 身份确认、NAT 归因、TLS ClientHello random、跨日志活动关联。</li>
+<li><strong>容易踩的坑：</strong> 相同序号并不等于同一有效上报；签名命中只说明规则观察到特征，需结合主机执行效果。相邻候选流、被阻断活动和计划诊断均需逐项排除。</li>
+<li><strong>改进方向：</strong> 为每个候选建立“身份、上报、回执、映射、派发、执行、会话”对照表；保留帧号和关联 ID，避免只靠时间窗口推断。</li>
+</ul>
+<h2 id="_7">参考资料<a class="headerlink" href="#_7" title="Permanent link">¶</a></h2>
+<ul>
+<li>1ce 战队原始解题记录 <code>1ce.md</code> 与赛事附件题目说明 — 题目事实及分析结论来源，公开稿由党樊樊整理。</li>
+<li><a href="https://www.wireshark.org/docs/wsug_html_chunked/ChIOExportSection.html">Wireshark 导出数据说明</a> — 从 HTTP 会话导出归档。</li>
+<li><a href="https://www.wireshark.org/docs/man-pages/tshark.html">TShark 手册</a> — <code>-r</code>、<code>-Y</code>、<code>-T fields</code> 与 <code>--export-objects</code> 用法。</li>
+<li><a href="https://github.com/HBEU-OSC/HBEU-OSC-CTF#%E6%AF%94%E8%B5%9B-wp-%E6%8A%95%E7%A8%BF">仓库投稿要求</a> — 文档 CC BY-SA 4.0，代码 GPLv3。</li>
+</ul></div>
+
+<!-- Source file information -->
+
+
+
+
+<!-- Previous and next pages link -->
+<nav
+class="md-footer__inner md-grid"
+aria-label="页脚"
+
+>
+
+<!-- Link to previous page -->
+
+
+<!-- Link to next page -->
+
+</nav>
+
+
+<!-- Comment system -->
+
+  <h2 id="__comments">评论</h2>
+
+  <!-- giscus：主题与外壳 hc-theme 同步（初始 + 切换时 postMessage） -->
+  <script src="https://giscus.app/client.js"
+          data-repo="dff-ice/HBEU-OSC-CTF"
+          data-repo-id="R_kgDOVVhvaw"
+          data-category="comments"
+          data-category-id="DIC_kwDOVVhva84DJpB-"
+          data-mapping="pathname"
+          data-strict="0"
+          data-reactions-enabled="1"
+          data-emit-metadata="0"
+          data-input-position="top"
+          data-theme="light"
+          data-lang="zh-CN"
+          crossorigin="anonymous"
+          async>
+  </script>
+  <script>
+    (function () {
+      var script = document.querySelector("script[src*=giscus]");
+      function currentTheme() {
+        var t = null;
+        try { t = localStorage.getItem("hc-theme"); } catch (e) {}
+        return t === "dark" ? "dark" : "light";
+      }
+      /* 初始主题：giscus 加载前写入 data-theme */
+      script.setAttribute("data-theme", currentTheme());
+      /* 外壳主题切换 → 通知 giscus iframe 换肤（由 shell.js 广播 hc-theme-change） */
+      document.addEventListener("hc-theme-change", function (e) {
+        var theme = e.detail === "dark" ? "dark" : "light";
+        var iframe = document.querySelector("iframe.giscus-frame");
+        if (iframe) {
+          iframe.contentWindow.postMessage(
+            { giscus: { setConfig: { theme: theme } } },
+            "https://giscus.app"
+          );
+        }
+      });
+    })();
+  </script>
+
+  <!-- 评论区显示优化 -->
+  <style>
+    #__comments {
+      margin-top: 2.2rem;
+      padding-top: 1.2rem;
+      border-top: 1px solid var(--line, #e6eaf1);
+      font-size: 1rem;
+    }
+    .giscus, .giscus-frame { width: 100%; }
+    .giscus-frame { border: none; color-scheme: light; }
+    [data-md-color-scheme="slate"] .giscus-frame { color-scheme: dark; }
+  </style>
+
+
+
+<!-- 才懒得给你加空格呢 给你塞个 Pangu.js 哼！ -->
+<head>
+  <script src="https://cdn.jsdelivr.net/npm/pangu.simple@1.0.5/dist/browser/pangu.js"></script>
+  <script>
+    pangu.spacingPage();
+  </script>
+</head>
+      </article>
+      
+        <aside class="hc-toc">
+          <div class="hc-toc-cap">ON THIS PAGE</div>
+          
+  <ul>
+    
+      <li>
+        <a href="#ir-2647">IR-2647「第七插口」抓包分析</a>
+        
+  <ul>
+    
+      <li>
+        <a href="#_1">题目信息</a>
+        
+      </li>
+    
+      <li>
+        <a href="#_2">解题思路</a>
+        
+      </li>
+    
+      <li>
+        <a href="#_3">分析与复现</a>
+        
+  <ul>
+    
+      <li>
+        <a href="#http">准备：导出 HTTP 归档</a>
+        
+      </li>
+    
+      <li>
+        <a href="#1-pdu">1. 由维修台样本还原 PDU 报文</a>
+        
+      </li>
+    
+      <li>
+        <a href="#2-dhcp">2. 用 DHCP 租约确认设备，再筛出有效上报</a>
+        
+      </li>
+    
+      <li>
+        <a href="#3-trace-nat">3. 关联网关 Trace 与 NAT 映射</a>
+        
+      </li>
+    
+      <li>
+        <a href="#4">4. 判断消息队列主机上的实际执行</a>
+        
+      </li>
+    
+      <li>
+        <a href="#5">5. 判断域控上的实际执行及对应会话</a>
+        
+      </li>
+    
+  </ul>
+
+      </li>
+    
+      <li>
+        <a href="#_4">核心代码</a>
+        
+      </li>
+    
+      <li>
+        <a href="#_5">结果验证</a>
+        
+      </li>
+    
+      <li>
+        <a href="#_6">复盘与经验</a>
+        
+      </li>
+    
+      <li>
+        <a href="#_7">参考资料</a>
+        
+      </li>
+    
+  </ul>
+
+      </li>
+    
+  </ul>
+
+        </aside>
+      
+    </div>
+    <footer class="hc-footer">
+      <span>© 2026 HBEU-OSC · 基于 Hello CTF（探姬）二次创作 — 向每一位开源贡献者致敬</span>
+      <span class="links">
+        <a href="https://github.com/dff-ice/HBEU-OSC-CTF" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/HBEU-OSC/HBEU-OSC-CTF/pulls" target="_blank" rel="noopener">参与共建</a>
+        
+      </span>
+    </footer>
+  </div>
+
+  <!-- 站点原有 extra_javascript（baidu_SEO / katex / statis / FullCalendar 等） -->
+  
+    <script src="../../../../javascripts/baidu_SEO.js"></script>
+  
+    <script src="../../../../javascripts/katex.js"></script>
+  
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+  
+    <script src="../../../../javascripts/statis.js"></script>
+  
+
+  <!-- mermaid（material bundle 移除后自行加载） -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      if (!window.mermaid) return;
+      document.querySelectorAll("pre.mermaid").forEach(function (el) {
+        var div = document.createElement("div");
+        div.className = "mermaid";
+        div.textContent = el.textContent;
+        el.replaceWith(div);
+      });
+      try {
+        mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+        mermaid.run({ querySelector: ".mermaid" });
+      } catch (e) {}
+    });
+  </script>
+
+  <!-- 代码复制按钮（material bundle 移除后自实现） -->
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      document.querySelectorAll(".md-typeset pre").forEach(function (pre) {
+        if (pre.querySelector(".hc-copy") || pre.classList.contains("mermaid")) return;
+        var btn = document.createElement("button");
+        btn.className = "hc-copy";
+        btn.textContent = "复制";
+        btn.onclick = function () {
+          var text = pre.innerText.replace(/^复制\n/, "");
+          navigator.clipboard.writeText(text).then(function () {
+            btn.textContent = "已复制";
+            setTimeout(function () { btn.textContent = "复制"; }, 1500);
+          });
+        };
+        pre.appendChild(btn);
+      });
+    });
+  </script>
+
+  <!-- TOC 滚动高亮 -->
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      var links = Array.from(document.querySelectorAll(".hc-toc a"));
+      if (!links.length) return;
+      var map = links.map(function (a) {
+        var el = document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1)));
+        return el ? { a: a, el: el } : null;
+      }).filter(Boolean);
+      function spy() {
+        var current = null;
+        map.forEach(function (m) { if (m.el.getBoundingClientRect().top <= 80) current = m; });
+        links.forEach(function (a) { a.classList.remove("on"); });
+        if (current) current.a.classList.add("on");
+      }
+      document.addEventListener("scroll", spy, { passive: true });
+      spy();
+    });
+  </script>
+
+  <!-- 顶部导航下拉：fixed 定位避开 overflow 裁剪 -->
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      document.querySelectorAll(".tn-item").forEach(function (item) {
+        var drop = item.querySelector(".tn-drop");
+        if (!drop) return;
+        item.addEventListener("mouseenter", function () {
+          var r = item.getBoundingClientRect();
+          drop.style.top = r.bottom + "px";
+          var left = Math.min(r.left, window.innerWidth - 240);
+          drop.style.left = Math.max(10, left) + "px";
+        });
+      });
+    });
+  </script>
+
+  
+</body>
+</html>
